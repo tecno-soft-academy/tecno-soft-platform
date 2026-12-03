@@ -1,0 +1,922 @@
+'use strict';
+
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { URL } = require('url');
+
+const { db, getSettings, setSetting, log, DEFAULT_SETTINGS } = require('./db');
+const auth = require('./auth');
+const { seed } = require('./seed');
+const { esc } = require('./ui');
+const pub = require('./pages-public');
+const adm = require('./pages-admin');
+
+const PORT = Number(process.env.PORT) || 3000;
+const PUBLIC_DIR = path.join(__dirname, 'public');
+const secureCookies = process.env.NODE_ENV === 'production' || process.env.SECURE_COOKIES === '1';
+
+seed();
+auth.cleanupSessions();
+
+/* ---------------------------------- helpers --------------------------------- */
+
+function send(res, status, body, headers = {}) {
+  const buf = Buffer.from(body);
+  res.writeHead(status, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Content-Length': buf.length,
+    ...headers
+  });
+  res.end(buf);
+}
+
+function redirect(res, location, extraHeaders = {}) {
+  res.writeHead(302, { Location: location, ...extraHeaders });
+  res.end();
+}
+
+function redirectMsg(res, pathname, key, message) {
+  redirect(res, `${pathname}${pathname.includes('?') ? '&' : '?'}${key}=${encodeURIComponent(message)}`);
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > 1024 * 1024) {
+        reject(new Error('too-large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => {
+      const raw = Buffer.concat(chunks).toString('utf8');
+      const out = {};
+      for (const [k, v] of new URLSearchParams(raw)) out[k] = v;
+      resolve(out);
+    });
+    req.on('error', reject);
+  });
+}
+
+function str(v, max = 500) {
+  return String(v ?? '').trim().slice(0, max);
+}
+
+function int(v, fallback = 0) {
+  const n = parseInt(String(v ?? ''), 10);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function isEmail(v) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(v || ''));
+}
+
+function safeUrl(v) {
+  const s = str(v, 2000);
+  if (!s) return '';
+  if (!/^https?:\/\//i.test(s)) return '';
+  return s;
+}
+
+function slugify(value) {
+  const base = String(value || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\u0600-\u06FF\s-]/g, '')
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '');
+  return base || `course-${Date.now().toString(36)}`;
+}
+
+function uniqueSlug(base) {
+  let slug = base;
+  let i = 2;
+  while (db.prepare('SELECT 1 FROM courses WHERE slug = ?').get(slug)) {
+    slug = `${base}-${i++}`;
+  }
+  return slug;
+}
+
+function csrfToken(req, res) {
+  const cookies = auth.parseCookies(req);
+  let token = cookies.ts_csrf;
+  if (!token || token.length < 20) {
+    token = crypto.randomBytes(24).toString('hex');
+    res.setHeader('Set-Cookie', `ts_csrf=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${30 * 86400}${secureCookies ? '; Secure' : ''}`);
+  }
+  return token;
+}
+
+function checkCsrf(req, body, session) {
+  const cookies = auth.parseCookies(req);
+  const expected = session ? session.csrf : cookies.ts_csrf;
+  const got = body && body._csrf;
+  if (!expected || !got) return false;
+  try {
+    return expected.length === got.length && crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(got));
+  } catch {
+    return false;
+  }
+}
+
+const loginAttempts = new Map();
+function loginAllowed(ip) {
+  const now = Date.now();
+  const rec = loginAttempts.get(ip);
+  if (!rec || now > rec.until) return true;
+  return rec.count < 12;
+}
+function noteLoginFail(ip) {
+  const now = Date.now();
+  const rec = loginAttempts.get(ip);
+  if (!rec || now > rec.until) loginAttempts.set(ip, { count: 1, until: now + 15 * 60 * 1000 });
+  else rec.count += 1;
+}
+function clientIp(req) {
+  const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  return fwd || req.socket.remoteAddress || 'unknown';
+}
+
+/* ----------------------------------- data ----------------------------------- */
+
+const courseStats = () =>
+  db
+    .prepare(
+      `SELECT c.*,
+        (SELECT COUNT(*) FROM lessons l WHERE l.course_id = c.id) AS lesson_count,
+        (SELECT COUNT(*) FROM enrollments e WHERE e.course_id = c.id AND e.status = 'active') AS student_count
+       FROM courses c`
+    )
+    .all();
+
+function getCourse(id) {
+  return db
+    .prepare(
+      `SELECT c.*, (SELECT COUNT(*) FROM lessons l WHERE l.course_id = c.id) AS lesson_count
+       FROM courses c WHERE c.id = ?`
+    )
+    .get(id);
+}
+
+function getLessons(courseId) {
+  return db.prepare('SELECT * FROM lessons WHERE course_id = ? ORDER BY sort_order, id').all(courseId);
+}
+
+function getEnrollment(userId, courseId) {
+  return db.prepare('SELECT * FROM enrollments WHERE user_id = ? AND course_id = ?').get(userId, courseId);
+}
+
+function pendingCount() {
+  return db.prepare("SELECT COUNT(*) AS c FROM payments WHERE status = 'pending'").get().c;
+}
+
+function withSession(req) {
+  const session = auth.getSession(req);
+  if (!session) return null;
+  const user = { ...session.user, csrf: session.csrf };
+  if (user.role === 'admin') user.pendingCount = pendingCount();
+  return user;
+}
+
+function requireLogin(req, res) {
+  const user = withSession(req);
+  if (!user) {
+    redirectMsg(res, '/login', 'err', 'سجّل الدخول الأول عشان تكمل.');
+    return null;
+  }
+  return user;
+}
+
+function requireAdmin(req, res) {
+  const user = withSession(req);
+  if (!user) {
+    redirectMsg(res, '/login', 'err', 'سجّل الدخول الأول.');
+    return null;
+  }
+  if (user.role !== 'admin') {
+    redirectMsg(res, '/dashboard', 'err', 'الصفحة دي للإدارة فقط.');
+    return null;
+  }
+  return user;
+}
+
+/* ---------------------------------- routing --------------------------------- */
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  const pathname = decodeURIComponent(url.pathname);
+  const method = req.method || 'GET';
+
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self' 'unsafe-inline'; frame-src https://www.youtube.com https://player.vimeo.com https://drive.google.com; media-src 'self' https: blob:; connect-src 'self'; base-uri 'self'; form-action 'self'"
+  );
+
+  try {
+    if (pathname.startsWith('/public/')) return serveStatic(pathname, res);
+    if (pathname === '/healthz') return send(res, 200, 'ok', { 'Content-Type': 'text/plain' });
+    if (pathname === '/favicon.ico') return send(res, 204, '');
+
+    if (method === 'POST') {
+      const body = await readBody(req);
+      const session = auth.getSession(req);
+      if (!checkCsrf(req, body, session)) {
+        return send(res, 403, page403(), { 'Content-Type': 'text/html; charset=utf-8' });
+      }
+      return await handlePost(req, res, pathname, url, body);
+    }
+
+    return await handleGet(req, res, pathname, url);
+  } catch (err) {
+    console.error('ERROR', err);
+    if (!res.headersSent) send(res, 500, page500());
+  }
+});
+
+function serveStatic(pathname, res) {
+  const rel = pathname.replace('/public/', '');
+  if (!/^[\w.-]+$/.test(rel)) return send(res, 404, 'Not found', { 'Content-Type': 'text/plain' });
+  const file = path.join(PUBLIC_DIR, rel);
+  fs.readFile(file, (err, data) => {
+    if (err) return send(res, 404, 'Not found', { 'Content-Type': 'text/plain' });
+    const type = rel.endsWith('.css')
+      ? 'text/css; charset=utf-8'
+      : rel.endsWith('.js')
+        ? 'application/javascript; charset=utf-8'
+        : rel.endsWith('.svg')
+          ? 'image/svg+xml'
+          : 'application/octet-stream';
+    res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'public, max-age=3600' });
+    res.end(data);
+  });
+}
+
+function page403() {
+  const s = getSettings();
+  return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>انتهت صلاحية الصفحة</title><link rel="stylesheet" href="/public/styles.css"></head><body><div class="container narrow" style="padding:80px 20px;text-align:center"><h1>انتهت صلاحية الصفحة</h1><p class="muted">حدّث الصفحة وحاول تاني.</p><a class="btn btn-primary" href="/">الرئيسية</a></div></body></html>`;
+}
+
+function page500() {
+  return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>خطأ</title><link rel="stylesheet" href="/public/styles.css"></head><body><div class="container narrow" style="padding:80px 20px;text-align:center"><h1>حصل خطأ غير متوقع</h1><p class="muted">جرّب تحديث الصفحة، ولو المشكلة مستمرة كلّمنا.</p><a class="btn btn-primary" href="/">الرئيسية</a></div></body></html>`;
+}
+
+/* ------------------------------------ GET ----------------------------------- */
+
+async function handleGet(req, res, pathname, url) {
+  const settings = getSettings();
+  const user = withSession(req);
+  const q = url.searchParams.get('q') || '';
+  let m;
+
+  if (pathname === '/') {
+    const courses = db
+      .prepare(
+        `SELECT c.*, (SELECT COUNT(*) FROM lessons l WHERE l.course_id = c.id) AS lesson_count
+         FROM courses c WHERE c.published = 1 ORDER BY c.sort_order, c.id LIMIT 3`
+      )
+      .all();
+    const stats = {
+      students: db.prepare("SELECT COUNT(*) AS c FROM users WHERE role = 'student'").get().c,
+      courses: db.prepare('SELECT COUNT(*) AS c FROM courses WHERE published = 1').get().c,
+      lessons: db.prepare('SELECT COUNT(*) AS c FROM lessons').get().c
+    };
+    return send(res, 200, pub.homePage({ settings, courses, stats, user, req }));
+  }
+
+  if (pathname === '/courses') {
+    const like = `%${q}%`;
+    const courses = db
+      .prepare(
+        `SELECT c.*, (SELECT COUNT(*) FROM lessons l WHERE l.course_id = c.id) AS lesson_count
+         FROM courses c WHERE c.published = 1 AND (? = '' OR c.title LIKE ? OR c.summary LIKE ?)
+         ORDER BY c.sort_order, c.id`
+      )
+      .all(q, like, like);
+    return send(res, 200, pub.coursesPage({ settings, courses, user, req, q }));
+  }
+
+  if ((m = pathname.match(/^\/courses\/(\d+)$/))) {
+    const course = getCourse(Number(m[1]));
+    if (!course || (!course.published && (!user || user.role !== 'admin'))) {
+      return send(res, 404, pub.notFoundPage({ settings, user }));
+    }
+    const lessons = getLessons(course.id);
+    const enrollment = user ? getEnrollment(user.id, course.id) : null;
+    const payment = user
+      ? db
+          .prepare('SELECT * FROM payments WHERE user_id = ? AND course_id = ? ORDER BY id DESC LIMIT 1')
+          .get(user.id, course.id)
+      : null;
+    return send(res, 200, pub.coursePage({ settings, course, lessons, user, enrollment, payment, req }));
+  }
+
+  if ((m = pathname.match(/^\/preview\/(\d+)$/))) {
+    const lesson = db.prepare('SELECT * FROM lessons WHERE id = ?').get(Number(m[1]));
+    if (!lesson || !lesson.is_free) return send(res, 404, pub.notFoundPage({ settings, user }));
+    const course = getCourse(lesson.course_id);
+    return send(res, 200, pub.previewPage({ settings, lesson, course, user }));
+  }
+
+  if (pathname === '/login' || pathname === '/register') {
+    if (user) return redirect(res, user.role === 'admin' ? '/admin' : '/dashboard');
+    const token = csrfToken(req, res);
+    const mode = pathname === '/login' ? 'login' : 'register';
+    return send(res, 200, pub.authPage({ settings, mode, user: null, req: { ...req, csrf: token }, courseId: url.searchParams.get('course') }));
+  }
+
+  if (pathname === '/dashboard') {
+    const u = requireLogin(req, res);
+    if (!u) return;
+    const courses = db
+      .prepare(
+        `SELECT c.*, e.status,
+          (SELECT COUNT(*) FROM lessons l WHERE l.course_id = c.id) AS total,
+          (SELECT COUNT(*) FROM lesson_progress p JOIN lessons l2 ON l2.id = p.lesson_id WHERE l2.course_id = c.id AND p.user_id = ?) AS done
+         FROM enrollments e JOIN courses c ON c.id = e.course_id
+         WHERE e.user_id = ? AND e.status = 'active' ORDER BY e.updated_at DESC`
+      )
+      .all(u.id, u.id);
+    const stats = {
+      courses: courses.length,
+      lessons: db.prepare('SELECT COUNT(*) AS c FROM lesson_progress WHERE user_id = ?').get(u.id).c,
+      certificates: courses.filter((c) => c.total > 0 && c.done >= c.total).length
+    };
+    const payments = db
+      .prepare('SELECT * FROM payments WHERE user_id = ? ORDER BY id DESC LIMIT 10')
+      .all(u.id);
+    return send(res, 200, pub.dashboardPage({ settings, user: u, req, courses, stats, payments }));
+  }
+
+  if ((m = pathname.match(/^\/learn\/(\d+)$/))) {
+    const u = requireLogin(req, res);
+    if (!u) return;
+    const course = getCourse(Number(m[1]));
+    if (!course) return send(res, 404, pub.notFoundPage({ settings, user: u }));
+    const enr = getEnrollment(u.id, course.id);
+    if (!enr || enr.status !== 'active') {
+      return redirectMsg(res, `/courses/${course.id}`, 'err', 'الكورس ده لسه مقفول. اشترك الأول.');
+    }
+    const lessons = getLessons(course.id);
+    if (!lessons.length) return redirectMsg(res, `/courses/${course.id}`, 'err', 'مفيش دروس في الكورس لسه.');
+    return redirect(res, `/learn/${course.id}/${lessons[0].id}`);
+  }
+
+  if ((m = pathname.match(/^\/learn\/(\d+)\/(\d+)$/))) {
+    const u = requireLogin(req, res);
+    if (!u) return;
+    const course = getCourse(Number(m[1]));
+    const lesson = db.prepare('SELECT * FROM lessons WHERE id = ? AND course_id = ?').get(Number(m[2]), Number(m[1]));
+    if (!course || !lesson) return send(res, 404, pub.notFoundPage({ settings, user: u }));
+    const enr = getEnrollment(u.id, course.id);
+    if (!enr || enr.status !== 'active') {
+      return redirectMsg(res, `/courses/${course.id}`, 'err', 'الكورس ده لسه مقفول. اشترك الأول.');
+    }
+    const lessons = getLessons(course.id);
+    const completedIds = new Set(
+      db.prepare('SELECT lesson_id FROM lesson_progress WHERE user_id = ?').all(u.id).map((r) => r.lesson_id)
+    );
+    return send(
+      res,
+      200,
+      pub.learnPage({ settings, user: u, course, lessons, current: lesson, completedIds, enrollment: enr, req })
+    );
+  }
+
+  if ((m = pathname.match(/^\/pay\/(\d+)$/))) {
+    const u = requireLogin(req, res);
+    if (!u) return;
+    const course = getCourse(Number(m[1]));
+    if (!course) return send(res, 404, pub.notFoundPage({ settings, user: u }));
+    const enr = getEnrollment(u.id, course.id);
+    if (enr && enr.status === 'active') return redirectMsg(res, `/learn/${course.id}`, 'ok', 'الكورس مفتوح على حسابك بالفعل.');
+    const payments = db
+      .prepare('SELECT * FROM payments WHERE user_id = ? AND course_id = ? ORDER BY id DESC')
+      .all(u.id, course.id);
+    return send(res, 200, pub.payPage({ settings, user: u, course, enrollment: enr, payments, req, selected: url.searchParams.get('method') }));
+  }
+
+  if (pathname === '/account') {
+    const u = requireLogin(req, res);
+    if (!u) return;
+    const profile = db.prepare('SELECT * FROM users WHERE id = ?').get(u.id);
+    const stats = {
+      courses: db.prepare("SELECT COUNT(*) AS c FROM enrollments WHERE user_id = ? AND status = 'active'").get(u.id).c,
+      lessons: db.prepare('SELECT COUNT(*) AS c FROM lesson_progress WHERE user_id = ?').get(u.id).c
+    };
+    const payments = db
+      .prepare(
+        `SELECT p.*, c.title AS course_title FROM payments p JOIN courses c ON c.id = p.course_id
+         WHERE p.user_id = ? ORDER BY p.id DESC LIMIT 20`
+      )
+      .all(u.id);
+    return send(res, 200, pub.accountPage({ settings, user: u, req, profile, stats, payments }));
+  }
+
+  if (pathname === '/admin' || pathname.startsWith('/admin/')) {
+    const u = requireAdmin(req, res);
+    if (!u) return;
+    return handleAdminGet(req, res, pathname, url, settings, u);
+  }
+
+  return send(res, 404, pub.notFoundPage({ settings, user }));
+}
+
+function handleAdminGet(req, res, pathname, url, settings, user) {
+  let m;
+  if (pathname === '/admin') {
+    const stats = {
+      students: db.prepare("SELECT COUNT(*) AS c FROM users WHERE role = 'student'").get().c,
+      activeEnrollments: db.prepare("SELECT COUNT(*) AS c FROM enrollments WHERE status = 'active'").get().c,
+      pendingPayments: db.prepare("SELECT COUNT(*) AS c FROM payments WHERE status = 'pending'").get().c,
+      revenue: db.prepare("SELECT COALESCE(SUM(amount),0) AS s FROM payments WHERE status = 'approved'").get().s
+    };
+    const pendingPayments = db
+      .prepare(
+        `SELECT p.*, u.name AS student_name, u.email AS student_email, c.title AS course_title
+         FROM payments p JOIN users u ON u.id = p.user_id JOIN courses c ON c.id = p.course_id
+         WHERE p.status = 'pending' ORDER BY p.id ASC LIMIT 8`
+      )
+      .all();
+    const recentStudents = db
+      .prepare(
+        `SELECT u.*, (SELECT COUNT(*) FROM enrollments e WHERE e.user_id = u.id AND e.status = 'active') AS enrollments
+         FROM users u WHERE u.role = 'student' ORDER BY u.id DESC LIMIT 6`
+      )
+      .all();
+    const topCourses = db
+      .prepare(
+        `SELECT c.*,
+          (SELECT COUNT(*) FROM lessons l WHERE l.course_id = c.id) AS lessons,
+          (SELECT COUNT(*) FROM enrollments e WHERE e.course_id = c.id AND e.status = 'active') AS students
+         FROM courses c ORDER BY students DESC, c.sort_order LIMIT 5`
+      )
+      .all();
+    return send(res, 200, adm.adminDashboard({ user, settings, req, stats, pendingPayments, recentStudents, topCourses }));
+  }
+
+  if (pathname === '/admin/payments') {
+    const tab = ['pending', 'approved', 'rejected', 'all'].includes(url.searchParams.get('tab'))
+      ? url.searchParams.get('tab')
+      : 'pending';
+    const where = tab === 'all' ? '' : 'WHERE p.status = ?';
+    const rows = db
+      .prepare(
+        `SELECT p.*, u.name AS student_name, u.email AS student_email, c.title AS course_title
+         FROM payments p JOIN users u ON u.id = p.user_id JOIN courses c ON c.id = p.course_id
+         ${where} ORDER BY p.id DESC LIMIT 300`
+      )
+      .all(...(tab === 'all' ? [] : [tab]));
+    const counts = {
+      pending: db.prepare("SELECT COUNT(*) AS c FROM payments WHERE status = 'pending'").get().c,
+      approved: db.prepare("SELECT COUNT(*) AS c FROM payments WHERE status = 'approved'").get().c,
+      rejected: db.prepare("SELECT COUNT(*) AS c FROM payments WHERE status = 'rejected'").get().c,
+      all: db.prepare('SELECT COUNT(*) AS c FROM payments').get().c
+    };
+    return send(res, 200, adm.adminPayments({ user, settings, req, rows, tab, counts }));
+  }
+
+  if (pathname === '/admin/students') {
+    const q = url.searchParams.get('q') || '';
+    const like = `%${q}%`;
+    const rows = db
+      .prepare(
+        `SELECT u.*, (SELECT COUNT(*) FROM enrollments e WHERE e.user_id = u.id AND e.status = 'active') AS enrollments
+         FROM users u WHERE u.role = 'student' AND (? = '' OR u.name LIKE ? OR u.email LIKE ? OR u.phone LIKE ?)
+         ORDER BY u.id DESC LIMIT 300`
+      )
+      .all(q, like, like, like);
+    return send(res, 200, adm.adminStudents({ user, settings, req, rows, q }));
+  }
+
+  if ((m = pathname.match(/^\/admin\/students\/(\d+)$/))) {
+    const student = db.prepare("SELECT * FROM users WHERE id = ? AND role = 'student'").get(Number(m[1]));
+    if (!student) return send(res, 404, pub.notFoundPage({ settings, user }));
+    const enrollments = db
+      .prepare(
+        `SELECT e.*, c.title AS course_title FROM enrollments e JOIN courses c ON c.id = e.course_id
+         WHERE e.user_id = ? ORDER BY e.updated_at DESC`
+      )
+      .all(student.id);
+    const payments = db
+      .prepare(
+        `SELECT p.*, c.title AS course_title FROM payments p JOIN courses c ON c.id = p.course_id
+         WHERE p.user_id = ? ORDER BY p.id DESC`
+      )
+      .all(student.id);
+    const courses = db.prepare('SELECT id, title FROM courses ORDER BY sort_order, id').all();
+    return send(res, 200, adm.adminStudent({ user, settings, req, student, enrollments, payments, courses }));
+  }
+
+  if (pathname === '/admin/courses') {
+    const rows = db
+      .prepare(
+        `SELECT c.*,
+          (SELECT COUNT(*) FROM lessons l WHERE l.course_id = c.id) AS lessons,
+          (SELECT COUNT(*) FROM enrollments e WHERE e.course_id = c.id AND e.status = 'active') AS students
+         FROM courses c ORDER BY c.sort_order, c.id`
+      )
+      .all();
+    return send(res, 200, adm.adminCourses({ user, settings, req, rows }));
+  }
+
+  if (pathname === '/admin/courses/new') {
+    const blank = {
+      id: null,
+      title: '',
+      slug: '',
+      summary: '',
+      description: '',
+      price: 0,
+      old_price: 0,
+      cover_emoji: '🎓',
+      cover_color: 'blue',
+      level: 'مبتدئ',
+      duration_hours: '',
+      published: 1,
+      sort_order: 99
+    };
+    return send(res, 200, adm.adminCourseEdit({ user, settings, req, course: blank, lessons: [], isNew: true }));
+  }
+
+  if ((m = pathname.match(/^\/admin\/courses\/(\d+)$/))) {
+    const course = getCourse(Number(m[1]));
+    if (!course) return send(res, 404, pub.notFoundPage({ settings, user }));
+    const lessons = getLessons(course.id);
+    return send(res, 200, adm.adminCourseEdit({ user, settings, req, course, lessons, isNew: false }));
+  }
+
+  if (pathname === '/admin/settings') {
+    return send(res, 200, adm.adminSettings({ user, settings, req }));
+  }
+
+  return send(res, 404, pub.notFoundPage({ settings, user }));
+}
+
+/* ----------------------------------- POST ----------------------------------- */
+
+async function handlePost(req, res, pathname, url, body) {
+  let m;
+
+  if (pathname === '/register') {
+    const name = str(body.name, 120);
+    const email = str(body.email, 200).toLowerCase();
+    const phone = str(body.phone, 40);
+    const password = String(body.password || '');
+    const courseId = int(body.course);
+    if (name.length < 3) return redirectMsg(res, '/register', 'err', 'اكتب اسمك بالكامل.');
+    if (!isEmail(email)) return redirectMsg(res, '/register', 'err', 'الإيميل مش صحيح.');
+    if (password.length < 6) return redirectMsg(res, '/register', 'err', 'كلمة المرور 6 أحرف على الأقل.');
+    if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) {
+      return redirectMsg(res, '/register', 'err', 'الإيميل ده مسجل بالفعل، جرّب تدخل.');
+    }
+    const info = db
+      .prepare('INSERT INTO users (name, email, phone, password_hash) VALUES (?, ?, ?, ?)')
+      .run(name, email, phone, auth.hashPassword(password));
+    const userId = Number(info.lastInsertRowid);
+    const session = auth.createSession(userId);
+    res.setHeader('Set-Cookie', auth.sessionCookie(session.id, secureCookies));
+    log(userId, 'register', email);
+    if (courseId) return redirectMsg(res, `/pay/${courseId}`, 'ok', 'تم إنشاء حسابك، كمّل الدفع.');
+    return redirectMsg(res, '/dashboard', 'ok', 'أهلاً بيك! حسابك جاهز.');
+  }
+
+  if (pathname === '/login') {
+    const ip = clientIp(req);
+    if (!loginAllowed(ip)) return redirectMsg(res, '/login', 'err', 'محاولات دخول كتير. استنى ربع ساعة وحاول تاني.');
+    const email = str(body.email, 200).toLowerCase();
+    const password = String(body.password || '');
+    const row = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+    if (!row || !auth.verifyPassword(password, row.password_hash)) {
+      noteLoginFail(ip);
+      return redirectMsg(res, '/login', 'err', 'الإيميل أو كلمة المرور مش صح.');
+    }
+    if (!row.active) return redirectMsg(res, '/login', 'err', 'الحساب ده موقوف. كلّم الإدارة.');
+    auth.destroySession(req);
+    const session = auth.createSession(row.id);
+    res.setHeader('Set-Cookie', auth.sessionCookie(session.id, secureCookies));
+    log(row.id, 'login', email);
+    return redirect(res, row.role === 'admin' ? '/admin' : '/dashboard');
+  }
+
+  if (pathname === '/logout') {
+    auth.destroySession(req);
+    res.setHeader('Set-Cookie', auth.clearCookie());
+    return redirect(res, '/');
+  }
+
+  if ((m = pathname.match(/^\/learn\/(\d+)\/(\d+)\/complete$/))) {
+    const u = requireLogin(req, res);
+    if (!u) return;
+    const courseId = Number(m[1]);
+    const lessonId = Number(m[2]);
+    const enr = getEnrollment(u.id, courseId);
+    if (!enr || enr.status !== 'active') return redirectMsg(res, '/dashboard', 'err', 'مش مسموح.');
+    const lesson = db.prepare('SELECT * FROM lessons WHERE id = ? AND course_id = ?').get(lessonId, courseId);
+    if (!lesson) return redirect(res, `/learn/${courseId}`);
+    const existing = db.prepare('SELECT 1 FROM lesson_progress WHERE user_id = ? AND lesson_id = ?').get(u.id, lessonId);
+    if (existing) db.prepare('DELETE FROM lesson_progress WHERE user_id = ? AND lesson_id = ?').run(u.id, lessonId);
+    else db.prepare('INSERT INTO lesson_progress (user_id, lesson_id) VALUES (?, ?)').run(u.id, lessonId);
+    const lessons = getLessons(courseId);
+    const next = lessons.find((l) => l.sort_order > lesson.sort_order) || lesson;
+    return redirect(res, `/learn/${courseId}/${next.id}`);
+  }
+
+  if ((m = pathname.match(/^\/pay\/(\d+)$/))) {
+    const u = requireLogin(req, res);
+    if (!u) return;
+    const course = getCourse(Number(m[1]));
+    if (!course) return redirect(res, '/courses');
+    const method = ['instapay', 'vodafone'].includes(body.method) ? body.method : 'instapay';
+    const amount = int(body.amount);
+    const reference = str(body.reference, 120);
+    const senderPhone = str(body.sender_phone, 40);
+    const note = str(body.note, 500);
+    if (amount <= 0) return redirectMsg(res, `/pay/${course.id}`, 'err', 'اكتب المبلغ اللي حوّلته.');
+    if (reference.length < 3) return redirectMsg(res, `/pay/${course.id}`, 'err', 'اكتب رقم العملية أو المرجع.');
+    const existing = getEnrollment(u.id, course.id);
+    if (existing && existing.status === 'active') return redirectMsg(res, `/learn/${course.id}`, 'ok', 'الكورس مفتوح بالفعل.');
+    db.prepare(
+      `INSERT INTO payments (user_id, course_id, method, amount, reference, sender_phone, note)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    ).run(u.id, course.id, method, amount, reference, senderPhone, note);
+    db.prepare(
+      `INSERT INTO enrollments (user_id, course_id, status, source) VALUES (?, ?, 'pending', 'payment')
+       ON CONFLICT(user_id, course_id) DO UPDATE SET status = CASE WHEN enrollments.status = 'active' THEN 'active' ELSE 'pending' END, updated_at = datetime('now')`
+    ).run(u.id, course.id);
+    log(u.id, 'payment_submit', `${course.id}:${reference}`);
+    return redirectMsg(res, `/pay/${course.id}`, 'ok', 'وصلنا طلبك ✅ هنراجع التحويل ونفتح الكورس على حسابك.');
+  }
+
+  if (pathname === '/account') {
+    const u = requireLogin(req, res);
+    if (!u) return;
+    const name = str(body.name, 120);
+    const phone = str(body.phone, 40);
+    if (name.length < 3) return redirectMsg(res, '/account', 'err', 'اكتب اسمك بالكامل.');
+    db.prepare('UPDATE users SET name = ?, phone = ? WHERE id = ?').run(name, phone, u.id);
+    return redirectMsg(res, '/account', 'ok', 'تم حفظ بياناتك.');
+  }
+
+  if (pathname === '/account/password') {
+    const u = requireLogin(req, res);
+    if (!u) return;
+    const row = db.prepare('SELECT * FROM users WHERE id = ?').get(u.id);
+    if (!auth.verifyPassword(String(body.current || ''), row.password_hash)) {
+      return redirectMsg(res, '/account', 'err', 'كلمة المرور الحالية مش صح.');
+    }
+    const next = String(body.next || '');
+    if (next.length < 6) return redirectMsg(res, '/account', 'err', 'كلمة المرور الجديدة 6 أحرف على الأقل.');
+    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(auth.hashPassword(next), u.id);
+    return redirectMsg(res, '/account', 'ok', 'تم تغيير كلمة المرور.');
+  }
+
+  if (pathname.startsWith('/admin')) {
+    const u = requireAdmin(req, res);
+    if (!u) return;
+    return handleAdminPost(req, res, pathname, url, body, u);
+  }
+
+  return redirect(res, '/');
+}
+
+function handleAdminPost(req, res, pathname, url, body, user) {
+  let m;
+
+  if ((m = pathname.match(/^\/admin\/payments\/(\d+)\/(approve|reject)$/))) {
+    const payment = db.prepare('SELECT * FROM payments WHERE id = ?').get(Number(m[1]));
+    if (!payment) return redirectMsg(res, '/admin/payments', 'err', 'طلب الدفع غير موجود.');
+    if (m[2] === 'approve') {
+      db.prepare("UPDATE payments SET status = 'approved', reviewed_at = datetime('now') WHERE id = ?").run(payment.id);
+      db.prepare(
+        `INSERT INTO enrollments (user_id, course_id, status, source) VALUES (?, ?, 'active', 'admin')
+         ON CONFLICT(user_id, course_id) DO UPDATE SET status = 'active', updated_at = datetime('now')`
+      ).run(payment.user_id, payment.course_id);
+      log(user.id, 'payment_approve', `${payment.id}`);
+      return redirectMsg(res, '/admin/payments', 'ok', 'تم تأكيد السداد وفتح الكورس للطالب ✅');
+    }
+    const note = str(body.note, 300) || 'لم يتم تأكيد التحويل';
+    db.prepare("UPDATE payments SET status = 'rejected', admin_note = ?, reviewed_at = datetime('now') WHERE id = ?").run(note, payment.id);
+    const otherApproved = db
+      .prepare("SELECT 1 FROM payments WHERE user_id = ? AND course_id = ? AND status = 'approved'")
+      .get(payment.user_id, payment.course_id);
+    if (!otherApproved) {
+      db.prepare(
+        "UPDATE enrollments SET status = 'rejected', updated_at = datetime('now') WHERE user_id = ? AND course_id = ? AND status = 'pending'"
+      ).run(payment.user_id, payment.course_id);
+    }
+    log(user.id, 'payment_reject', `${payment.id}`);
+    return redirectMsg(res, '/admin/payments', 'ok', 'تم رفض طلب الدفع.');
+  }
+
+  if (pathname === '/admin/students') {
+    const name = str(body.name, 120);
+    const email = str(body.email, 200).toLowerCase();
+    const phone = str(body.phone, 40);
+    let password = str(body.password, 100);
+    if (name.length < 3 || !isEmail(email)) return redirectMsg(res, '/admin/students', 'err', 'راجع الاسم والإيميل.');
+    if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) {
+      return redirectMsg(res, '/admin/students', 'err', 'الإيميل مسجل بالفعل.');
+    }
+    if (password.length < 6) password = 'TS' + crypto.randomBytes(4).toString('hex');
+    const info = db
+      .prepare('INSERT INTO users (name, email, phone, password_hash) VALUES (?, ?, ?, ?)')
+      .run(name, email, phone, auth.hashPassword(password));
+    log(user.id, 'student_create', email);
+    return redirectMsg(res, `/admin/students/${info.lastInsertRowid}`, 'ok', `تم إنشاء الطالب. كلمة المرور: ${password}`);
+  }
+
+  if ((m = pathname.match(/^\/admin\/students\/(\d+)$/))) {
+    const id = Number(m[1]);
+    const name = str(body.name, 120);
+    const email = str(body.email, 200).toLowerCase();
+    const phone = str(body.phone, 40);
+    const active = body.active === '1' ? 1 : 0;
+    if (name.length < 3 || !isEmail(email)) return redirectMsg(res, `/admin/students/${id}`, 'err', 'راجع الاسم والإيميل.');
+    const clash = db.prepare('SELECT id FROM users WHERE email = ? AND id != ?').get(email, id);
+    if (clash) return redirectMsg(res, `/admin/students/${id}`, 'err', 'الإيميل مستخدم لحساب تاني.');
+    db.prepare('UPDATE users SET name = ?, email = ?, phone = ?, active = ? WHERE id = ?').run(name, email, phone, active, id);
+    log(user.id, 'student_update', `${id}`);
+    return redirectMsg(res, `/admin/students/${id}`, 'ok', 'تم حفظ بيانات الطالب.');
+  }
+
+  if ((m = pathname.match(/^\/admin\/students\/(\d+)\/password$/))) {
+    const id = Number(m[1]);
+    const password = String(body.password || '');
+    if (password.length < 6) return redirectMsg(res, `/admin/students/${id}`, 'err', 'كلمة المرور 6 أحرف على الأقل.');
+    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(auth.hashPassword(password), id);
+    log(user.id, 'student_password', `${id}`);
+    return redirectMsg(res, `/admin/students/${id}`, 'ok', 'تم تعيين كلمة المرور.');
+  }
+
+  if ((m = pathname.match(/^\/admin\/students\/(\d+)\/grant$/))) {
+    const id = Number(m[1]);
+    const courseId = int(body.course_id);
+    const status = body.status === 'pending' ? 'pending' : 'active';
+    if (!db.prepare('SELECT 1 FROM courses WHERE id = ?').get(courseId)) {
+      return redirectMsg(res, `/admin/students/${id}`, 'err', 'اختار كورس صحيح.');
+    }
+    db.prepare(
+      `INSERT INTO enrollments (user_id, course_id, status, source) VALUES (?, ?, ?, 'admin')
+       ON CONFLICT(user_id, course_id) DO UPDATE SET status = ?, updated_at = datetime('now')`
+    ).run(id, courseId, status, status);
+    log(user.id, 'enrollment_grant', `${id}:${courseId}:${status}`);
+    return redirectMsg(res, `/admin/students/${id}`, 'ok', status === 'active' ? 'تم فتح الكورس للطالب.' : 'تم إغلاق الكورس.');
+  }
+
+  if (pathname === '/admin/courses') {
+    const title = str(body.title, 160);
+    if (title.length < 3) return redirectMsg(res, '/admin/courses/new', 'err', 'اكتب عنوان الكورس.');
+    const slug = uniqueSlug(slugify(body.slug || title));
+    const info = db
+      .prepare(
+        `INSERT INTO courses (title, slug, summary, description, price, old_price, cover_emoji, cover_color, level, duration_hours, published, sort_order)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        title,
+        slug,
+        str(body.summary, 300),
+        str(body.description, 4000),
+        int(body.price),
+        int(body.old_price),
+        str(body.cover_emoji, 8) || '🎓',
+        str(body.cover_color, 20) || 'blue',
+        str(body.level, 60) || 'مبتدئ',
+        str(body.duration_hours, 40),
+        body.published === '1' ? 1 : 0,
+        int(body.sort_order, 99)
+      );
+    log(user.id, 'course_create', `${info.lastInsertRowid}`);
+    return redirectMsg(res, `/admin/courses/${info.lastInsertRowid}`, 'ok', 'تم إنشاء الكورس. ضيف الدروس دلوقتي.');
+  }
+
+  if ((m = pathname.match(/^\/admin\/courses\/(\d+)$/))) {
+    const id = Number(m[1]);
+    const title = str(body.title, 160);
+    if (title.length < 3) return redirectMsg(res, `/admin/courses/${id}`, 'err', 'اكتب عنوان الكورس.');
+    const slugInput = str(body.slug, 120);
+    let slug = slugInput ? slugify(slugInput) : db.prepare('SELECT slug FROM courses WHERE id = ?').get(id).slug;
+    const clash = db.prepare('SELECT id FROM courses WHERE slug = ? AND id != ?').get(slug, id);
+    if (clash) slug = uniqueSlug(slug);
+    db.prepare(
+      `UPDATE courses SET title = ?, slug = ?, summary = ?, description = ?, price = ?, old_price = ?,
+        cover_emoji = ?, cover_color = ?, level = ?, duration_hours = ?, published = ?, sort_order = ?
+       WHERE id = ?`
+    ).run(
+      title,
+      slug,
+      str(body.summary, 300),
+      str(body.description, 4000),
+      int(body.price),
+      int(body.old_price),
+      str(body.cover_emoji, 8) || '🎓',
+      str(body.cover_color, 20) || 'blue',
+      str(body.level, 60) || 'مبتدئ',
+      str(body.duration_hours, 40),
+      body.published === '1' ? 1 : 0,
+      int(body.sort_order, 99),
+      id
+    );
+    log(user.id, 'course_update', `${id}`);
+    return redirectMsg(res, `/admin/courses/${id}`, 'ok', 'تم حفظ الكورس.');
+  }
+
+  if ((m = pathname.match(/^\/admin\/courses\/(\d+)\/delete$/))) {
+    const id = Number(m[1]);
+    db.prepare('DELETE FROM courses WHERE id = ?').run(id);
+    log(user.id, 'course_delete', `${id}`);
+    return redirectMsg(res, '/admin/courses', 'ok', 'تم حذف الكورس.');
+  }
+
+  if ((m = pathname.match(/^\/admin\/courses\/(\d+)\/lessons$/))) {
+    const courseId = Number(m[1]);
+    const title = str(body.title, 160);
+    if (title.length < 2) return redirectMsg(res, `/admin/courses/${courseId}`, 'err', 'اكتب عنوان الدرس.');
+    db.prepare(
+      `INSERT INTO lessons (course_id, title, description, video_url, duration_min, sort_order, is_free)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      courseId,
+      title,
+      str(body.description, 1000),
+      safeUrl(body.video_url),
+      int(body.duration_min),
+      int(body.sort_order, 0),
+      body.is_free === '1' ? 1 : 0
+    );
+    log(user.id, 'lesson_create', `${courseId}`);
+    return redirectMsg(res, `/admin/courses/${courseId}`, 'ok', 'تم إضافة الدرس.');
+  }
+
+  if ((m = pathname.match(/^\/admin\/courses\/(\d+)\/lessons\/(\d+)\/delete$/))) {
+    db.prepare('DELETE FROM lessons WHERE id = ? AND course_id = ?').run(Number(m[2]), Number(m[1]));
+    log(user.id, 'lesson_delete', `${m[2]}`);
+    return redirectMsg(res, `/admin/courses/${m[1]}`, 'ok', 'تم حذف الدرس.');
+  }
+
+  if ((m = pathname.match(/^\/admin\/courses\/(\d+)\/lessons\/(\d+)$/))) {
+    const courseId = Number(m[1]);
+    const lessonId = Number(m[2]);
+    const title = str(body.title, 160);
+    if (title.length < 2) return redirectMsg(res, `/admin/courses/${courseId}`, 'err', 'اكتب عنوان الدرس.');
+    db.prepare(
+      `UPDATE lessons SET title = ?, video_url = ?, duration_min = ?, sort_order = ?, is_free = ?
+       WHERE id = ? AND course_id = ?`
+    ).run(
+      title,
+      safeUrl(body.video_url),
+      int(body.duration_min),
+      int(body.sort_order),
+      body.is_free === '1' ? 1 : 0,
+      lessonId,
+      courseId
+    );
+    log(user.id, 'lesson_update', `${lessonId}`);
+    return redirectMsg(res, `/admin/courses/${courseId}`, 'ok', 'تم حفظ الدرس.');
+  }
+
+  if (pathname === '/admin/settings') {
+    for (const key of Object.keys(DEFAULT_SETTINGS)) {
+      if (Object.prototype.hasOwnProperty.call(body, key)) setSetting(key, str(body[key], 2000));
+    }
+    log(user.id, 'settings_update', '');
+    return redirectMsg(res, '/admin/settings', 'ok', 'تم حفظ الإعدادات.');
+  }
+
+  if (pathname === '/admin/password') {
+    const row = db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
+    if (!auth.verifyPassword(String(body.current || ''), row.password_hash)) {
+      return redirectMsg(res, '/admin/settings', 'err', 'كلمة المرور الحالية مش صح.');
+    }
+    const next = String(body.next || '');
+    if (next.length < 8) return redirectMsg(res, '/admin/settings', 'err', 'كلمة المرور الجديدة 8 أحرف على الأقل.');
+    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(auth.hashPassword(next), user.id);
+    return redirectMsg(res, '/admin/settings', 'ok', 'تم تغيير كلمة مرور المدير.');
+  }
+
+  return redirect(res, '/admin');
+}
+
+/* ---------------------------------- schema ---------------------------------- */
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS lesson_progress (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  lesson_id INTEGER NOT NULL REFERENCES lessons(id) ON DELETE CASCADE,
+  completed_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (user_id, lesson_id)
+);
+`);
+
+server.listen(PORT, () => {
+  console.log(`Tecno Soft platform running on http://localhost:${PORT}`);
+});

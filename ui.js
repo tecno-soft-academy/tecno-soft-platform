@@ -1,0 +1,186 @@
+'use strict';
+
+const { getSettings } = require('./db');
+
+
+const ICONS = {
+  lock: '<rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
+  book: '<path d="M4 5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2z"/><path d="M8 3v18"/>',
+  users: '<circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 6a3 3 0 0 1 0 6"/><path d="M18 20a5 5 0 0 0-2-4"/>',
+  card: '<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20"/>',
+  chart: '<path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20H2"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2 2 2 0 1 1-4 0 1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3 15a2 2 0 1 1 0-4 1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10 4.6a2 2 0 1 1 4 0 1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1A1.7 1.7 0 0 0 21 11a2 2 0 1 1 0 4z"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c3 3.5 3 14.5 0 18-3-3.5-3-14.5 0-18z"/>',
+  logout: '<path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4"/><path d="M16 8l4 4-4 4"/><path d="M20 12H9"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  play: '<circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4z"/>',
+  video: '<rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-3v10l-6-3z"/>',
+  grad: '<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c0 1.5 2.7 3 6 3s6-1.5 6-3v-5"/>',
+  money: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="3"/>',
+  user: '<circle cx="12" cy="8" r="3.5"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/>',
+  check: '<path d="M4 12.5l5 5L20 6.5"/>'
+};
+
+function icon(name, size = 18) {
+  return `<svg class="ic" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>`;
+}
+
+function esc(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function money(n) {
+  const v = Number(n) || 0;
+  return `${v.toLocaleString('en-US')} ج.م`;
+}
+
+function fmtDate(value, withTime = false) {
+  if (!value) return '—';
+  let d;
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(value)) d = new Date(value.replace(' ', 'T') + 'Z');
+  else d = new Date(value);
+  if (isNaN(d.getTime())) return esc(value);
+  try {
+    return new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
+      timeZone: 'Africa/Cairo',
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      ...(withTime ? { hour: '2-digit', minute: '2-digit', hour12: true } : {})
+    }).format(d);
+  } catch {
+    return d.toISOString().slice(0, 10);
+  }
+}
+
+function videoEmbed(url, title = '') {
+  const raw = String(url || '').trim();
+  if (!raw) {
+    return `<div class="video-empty"><span>🎬</span><p>الفيديو هيتضاف قريب</p></div>`;
+  }
+  let m;
+  if ((m = raw.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([\w-]{6,})/))) {
+    return `<div class="video-frame"><iframe src="https://www.youtube.com/embed/${esc(m[1])}?rel=0" title="${esc(title)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen loading="lazy"></iframe></div>`;
+  }
+  if ((m = raw.match(/vimeo\.com\/(?:video\/)?(\d+)/))) {
+    return `<div class="video-frame"><iframe src="https://player.vimeo.com/video/${esc(m[1])}" title="${esc(title)}" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen loading="lazy"></iframe></div>`;
+  }
+  if ((m = raw.match(/drive\.google\.com\/file\/d\/([\w-]+)/))) {
+    return `<div class="video-frame"><iframe src="https://drive.google.com/file/d/${esc(m[1])}/preview" title="${esc(title)}" allow="autoplay" allowfullscreen loading="lazy"></iframe></div>`;
+  }
+  if (/\.(mp4|webm|ogg|m4v)(\?|$)/i.test(raw)) {
+    return `<div class="video-frame"><video controls preload="metadata" playsinline src="${esc(raw)}"></video></div>`;
+  }
+  return `<div class="video-frame"><iframe src="${esc(raw)}" title="${esc(title)}" allowfullscreen loading="lazy"></iframe></div>`;
+}
+
+function statusBadge(status) {
+  const map = {
+    pending: ['قيد المراجعة', 'warn'],
+    active: ['مفتوح', 'ok'],
+    approved: ['تم التأكيد', 'ok'],
+    rejected: ['مرفوض', 'bad']
+  };
+  const [label, tone] = map[status] || [status, 'muted'];
+  return `<span class="badge badge-${tone}">${esc(label)}</span>`;
+}
+
+function flash(req) {
+  const url = new URL(req.url, 'http://x');
+  const ok = url.searchParams.get('ok');
+  const err = url.searchParams.get('err');
+  if (!ok && !err) return '';
+  return `${err ? `<div class="flash flash-err">${esc(err)}</div>` : ''}${ok ? `<div class="flash flash-ok">${esc(ok)}</div>` : ''}`;
+}
+
+function layout({ title, body, user, active = '', bodyClass = '', settings }) {
+  const s = settings || getSettings();
+  const year = new Date().getFullYear();
+  const navItem = (href, label, key) =>
+    `<a href="${href}" class="nav-link${active === key ? ' is-active' : ''}">${label}</a>`;
+
+  const userArea = user
+    ? `<div class="user-menu">
+         ${user.role === 'admin' ? `<a class="btn btn-ghost btn-sm" href="/admin">لوحة التحكم</a>` : ''}
+         <a class="btn btn-primary btn-sm" href="${user.role === 'admin' ? '/admin' : '/dashboard'}">حسابي</a>
+         <form method="post" action="/logout" class="inline-form"><input type="hidden" name="_csrf" value="${esc(user.csrf)}"><button class="btn btn-quiet btn-sm" type="submit">خروج</button></form>
+       </div>`
+    : `<div class="user-menu">
+         <a class="btn btn-ghost btn-sm" href="/login">دخول</a>
+         <a class="btn btn-primary btn-sm" href="/register">إنشاء حساب</a>
+       </div>`;
+
+  return `<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(title)} | ${esc(s.academy_name)}</title>
+<meta name="description" content="${esc(s.tagline)}">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&family=Noto+Color+Emoji&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/public/styles.css">
+<link rel="icon" type="image/png" href="/public/favicon.png">
+</head>
+<body class="${esc(bodyClass)}">
+<header class="site-header">
+  <div class="container header-inner">
+    <a class="brand" href="/">
+      <img class="brand-logo" src="/public/logo-mark-128.png" alt="${esc(s.academy_name)}" width="46" height="46">
+      <span class="brand-text"><strong>${esc(s.academy_name)}</strong><small>Programming &amp; AI</small></span>
+    </a>
+    <nav class="main-nav">
+      ${navItem('/', 'الرئيسية', 'home')}
+      ${navItem('/courses', 'الكورسات', 'courses')}
+      ${navItem('/#why', 'ليه إحنا', 'why')}
+      ${navItem('/#contact', 'تواصل معنا', 'contact')}
+    </nav>
+    ${userArea}
+    <button class="menu-toggle" type="button" aria-label="القائمة" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  </div>
+</header>
+<main>${body}</main>
+<footer class="site-footer" id="contact">
+  <div class="container footer-grid">
+    <div>
+      <div class="brand brand-footer"><img class="brand-logo" src="/public/logo-192.jpg" alt="${esc(s.academy_name)}" width="64" height="64"><span class="brand-text"><strong>${esc(s.academy_name)}</strong><small>Programming &amp; AI</small></span></div>
+      <p class="muted">${esc(s.tagline)}</p>
+      <p class="muted small">${esc(s.address_text)}</p>
+    </div>
+    <div>
+      <h4>روابط سريعة</h4>
+      <a href="/courses">الكورسات</a>
+      <a href="/login">دخول الطلاب</a>
+      <a href="/register">إنشاء حساب</a>
+      <a href="/#how">طريقة الاشتراك</a>
+    </div>
+    <div>
+      <h4>تواصل معنا</h4>
+      <a href="mailto:${esc(s.support_email)}">${esc(s.support_email)}</a>
+      <a href="https://wa.me/${esc(s.whatsapp_number)}" target="_blank" rel="noopener">واتساب</a>
+      <p class="muted small">الدفع عبر إنستاباي أو فودافون كاش</p>
+    </div>
+  </div>
+  <div class="container footer-bottom">
+    <span>© ${year} ${esc(s.academy_name)} — جميع الحقوق محفوظة</span>
+    <span class="muted small">صُنع بحب في مصر</span>
+  </div>
+</footer>
+<script src="/public/app.js"></script>
+</body>
+</html>`;
+}
+
+function emptyState(icon, title, text, action = '') {
+  return `<div class="empty-state"><div class="empty-icon">${icon}</div><h3>${esc(title)}</h3><p>${esc(text)}</p>${action}</div>`;
+}
+
+module.exports = { esc, money, fmtDate, videoEmbed, statusBadge, flash, layout, emptyState, icon };

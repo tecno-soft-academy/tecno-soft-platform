@@ -1,0 +1,15 @@
+{
+  "name": "tecno-soft-platform",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Tecno Soft Academy - Arabic educational platform with student accounts, locked videos, manual payment confirmation and admin panel.",
+  "main": "server.js",
+  "engines": {
+    "node": ">=22.5"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "seed": "node seed.js"
+  },
+  "dependencies": {}
+}

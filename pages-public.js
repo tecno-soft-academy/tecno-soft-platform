@@ -1,0 +1,569 @@
+'use strict';
+
+const { esc, money, fmtDate, videoEmbed, statusBadge, flash, layout, emptyState, icon } = require('./ui');
+
+function courseCard(c, opts = {}) {
+  return `<article class="course-card">
+    <a class="course-cover cover-${esc(c.cover_color)}" href="/courses/${c.id}">
+      <span class="cover-emoji">${esc(c.cover_emoji)}</span>
+      <span class="cover-badge">${esc(c.level)}</span>
+    </a>
+    <div class="course-body">
+      <h3><a href="/courses/${c.id}">${esc(c.title)}</a></h3>
+      <p class="course-summary">${esc(c.summary)}</p>
+      <div class="course-meta">
+        <span>${c.lesson_count} درس</span>
+        ${c.duration_hours ? `<span>${esc(c.duration_hours)}</span>` : ''}
+        <span>${esc(c.level)}</span>
+      </div>
+      <div class="course-foot">
+        <div class="price">${money(c.price)}${c.old_price > c.price ? `<s>${money(c.old_price)}</s>` : ''}</div>
+        <a class="btn btn-primary btn-sm" href="${opts.href || `/courses/${c.id}`}">${opts.cta || 'التفاصيل'}</a>
+      </div>
+    </div>
+  </article>`;
+}
+
+function homePage({ settings, courses, stats, user, req }) {
+  const cards = courses.map((c) => courseCard(c)).join('');
+  return layout({
+    title: settings.academy_name,
+    settings,
+    user,
+    active: 'home',
+    body: `
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <span class="pill">${esc(settings.announcement)}</span>
+          <h1>${esc(settings.hero_title)}</h1>
+          <p>${esc(settings.hero_text)}</p>
+          <div class="hero-actions">
+            <a class="btn btn-primary btn-lg" href="/courses">تصفح الكورسات</a>
+            <a class="btn btn-ghost btn-lg" href="/register">إنشاء حساب مجاني</a>
+          </div>
+          <div class="hero-stats">
+            <div><strong>${stats.students}</strong><span>طالب مسجل</span></div>
+            <div><strong>${stats.courses}</strong><span>كورس متاح</span></div>
+            <div><strong>${stats.lessons}</strong><span>درس مصور</span></div>
+          </div>
+        </div>
+        <div class="hero-art">
+          <div class="hero-card">
+            <div class="hero-card-top"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>
+            <div class="hero-code">
+              <p><span class="c-key">def</span> <span class="c-fn">start_learning</span>():</p>
+              <p class="indent">course = <span class="c-str">"python_basics"</span></p>
+              <p class="indent"><span class="c-key">while</span> <span class="c-fn">not</span> graduated:</p>
+              <p class="indent2">practice()</p>
+              <p class="indent2">ask_teacher()</p>
+              <p class="indent"><span class="c-key">return</span> <span class="c-str">"junior_developer"</span></p>
+            </div>
+            <div class="hero-float">✅ فيديوهات مفتوحة بعد تأكيد الدفع</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="courses">
+      <div class="container">
+        <div class="section-head">
+          <div><span class="eyebrow">الكورسات</span><h2>ابدأ من الكورس اللي يناسبك</h2></div>
+          <a class="link-more" href="/courses">كل الكورسات ←</a>
+        </div>
+        <div class="course-grid">${cards}</div>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="why">
+      <div class="container">
+        <div class="section-head center"><div><span class="eyebrow">ليه تكنو سوفت</span><h2>تعلّم بطريقة تفرق معاك</h2></div></div>
+        <div class="features">
+          <div class="feature"><span>🎯</span><h3>شرح عملي خطوة بخطوة</h3><p>كل مفهوم بنطبقه على مثال حقيقي، وكل درس فيه تمارين تقيس فهمك.</p></div>
+          <div class="feature"><span>👨‍🏫</span><h3>متابعة من المدرسين</h3><p>تقدر تسأل في أي وقت، وبنراجع شغلك ونوجهك للتحسين.</p></div>
+          <div class="feature"><span>🔒</span><h3>محتوى محمي بحسابك</h3><p>الفيديوهات بتتفتح على حسابك بعد تأكيد السداد، ومحدش يقدر يشيرها.</p></div>
+          <div class="feature"><span>💳</span><h3>دفع سهل محلي</h3><p>إنستاباي أو فودافون كاش، وبتأكيد يدوي سريع من الإدارة.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="how">
+      <div class="container">
+        <div class="section-head center"><div><span class="eyebrow">طريقة الاشتراك</span><h2>٣ خطوات وتبدأ</h2></div></div>
+        <div class="steps">
+          <div class="step"><span class="step-num">1</span><h3>أنشئ حسابك</h3><p>سجّل بالاسم والإيميل ورقم الموبايل، واختار الكورس اللي عايزه.</p></div>
+          <div class="step"><span class="step-num">2</span><h3>حوّل المبلغ</h3><p>حوّل على إنستاباي أو فودافون كاش، وابعت رقم العملية من صفحة الكورس.</p></div>
+          <div class="step"><span class="step-num">3</span><h3>افتح الفيديوهات</h3><p>بمجرد ما الإدارة تأكد السداد، الكورس بيتفتح على حسابك فورًا.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="cta-band">
+      <div class="container cta-inner">
+        <div><h2>جاهز تبدأ؟</h2><p>سجّل حسابك دلوقتي واختار أول كورس ليك.</p></div>
+        <a class="btn btn-light btn-lg" href="/register">إنشاء حساب</a>
+      </div>
+    </section>
+
+    ${flash(req)}
+    `
+  });
+}
+
+function coursesPage({ settings, courses, user, req, q }) {
+  const cards = courses.length
+    ? courses.map((c) => courseCard(c)).join('')
+    : emptyState(icon('search', 30), 'مفيش كورسات مطابقة', 'جرّب كلمة بحث تانية أو تصفح كل الكورسات.', '<a class="btn btn-primary" href="/courses">كل الكورسات</a>');
+  return layout({
+    title: 'الكورسات',
+    settings,
+    user,
+    active: 'courses',
+    body: `
+    <section class="page-head">
+      <div class="container">
+        <span class="eyebrow">الكورسات</span>
+        <h1>كل كورسات ${esc(settings.academy_short)}</h1>
+        <p class="muted">اختار الكورس، سجّل، وابدأ التعلم من أي مكان.</p>
+        <form class="search-form" method="get" action="/courses">
+          <input type="search" name="q" value="${esc(q || '')}" placeholder="ابحث عن كورس...">
+          <button class="btn btn-primary" type="submit">بحث</button>
+        </form>
+      </div>
+    </section>
+    <section class="section">
+      <div class="container">
+        ${flash(req)}
+        <div class="course-grid">${cards}</div>
+      </div>
+    </section>`
+  });
+}
+
+function coursePage({ settings, course, lessons, user, enrollment, payment, req }) {
+  const isActive = enrollment && enrollment.status === 'active';
+  const priceCard = isActive
+    ? `<div class="buy-box">
+         <div class="buy-state ok">✅ الكورس مفتوح على حسابك</div>
+         <a class="btn btn-primary btn-block btn-lg" href="/learn/${course.id}">ابدأ المشاهدة</a>
+       </div>`
+    : enrollment && enrollment.status === 'pending'
+      ? `<div class="buy-box">
+           <div class="buy-state warn">⏳ في انتظار تأكيد السداد</div>
+           <p class="muted small">هنراجع التحويل ونفتح الكورس على حسابك في أقرب وقت.</p>
+           <a class="btn btn-ghost btn-block" href="/pay/${course.id}">تفاصيل الدفع</a>
+         </div>`
+      : `<div class="buy-box">
+           <div class="buy-price">${money(course.price)}${course.old_price > course.price ? `<s>${money(course.old_price)}</s>` : ''}</div>
+           <ul class="buy-list">
+             <li><span class="tick">${icon('check', 15)}</span> وصول كامل لكل الدروس</li>
+             <li><span class="tick">${icon('check', 15)}</span> متابعة من المدرسين</li>
+             <li><span class="tick">${icon('check', 15)}</span> شهادة إتمام</li>
+             <li><span class="tick">${icon('check', 15)}</span> وصول لمدة غير محدودة</li>
+           </ul>
+           ${user ? `<a class="btn btn-primary btn-block btn-lg" href="/pay/${course.id}">اشترك في الكورس</a>` : `<a class="btn btn-primary btn-block btn-lg" href="/register?course=${course.id}">سجّل واشترك</a>`}
+           <p class="muted small center">الدفع عبر إنستاباي أو فودافون كاش</p>
+         </div>`;
+
+  const lessonRows = lessons
+    .map(
+      (l, i) => `<li class="lesson-row ${l.is_free ? 'is-free' : ''}">
+        <span class="lesson-index">${l.is_free ? icon('play', 15) : i + 1}</span>
+        <div class="lesson-info">
+          <strong>${esc(l.title)}</strong>
+          <span class="muted small">${l.duration_min ? l.duration_min + ' دقيقة' : ''} ${l.is_free ? ' • معاينة مجانية' : ''}</span>
+        </div>
+        ${l.is_free ? `<a class="btn btn-quiet btn-sm" href="/preview/${l.id}">معاينة</a>` : isActive ? `<a class="btn btn-quiet btn-sm" href="/learn/${course.id}/${l.id}">مشاهدة</a>` : `<span class="lock" title="مقفول">${icon('lock', 17)}</span>`}
+      </li>`
+    )
+    .join('');
+
+  return layout({
+    title: course.title,
+    settings,
+    user,
+    active: 'courses',
+    body: `
+    <section class="course-hero cover-${esc(course.cover_color)}">
+      <div class="container course-hero-inner">
+        <div class="course-hero-copy">
+          <a class="crumb" href="/courses">← كل الكورسات</a>
+          <h1>${esc(course.title)}</h1>
+          <p>${esc(course.summary)}</p>
+          <div class="course-hero-meta">
+            <span>${icon('grad')} ${esc(course.level)}</span>
+            <span>${icon('video')} ${lessons.length} درس</span>
+            ${course.duration_hours ? `<span>${icon('clock')} ${esc(course.duration_hours)}</span>` : ''}
+            <span>${icon('globe')} شرح بالعربي</span>
+          </div>
+        </div>
+        <div class="course-hero-icon">${esc(course.cover_emoji)}</div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container course-layout">
+        <div class="course-main">
+          ${flash(req)}
+          <div class="panel">
+            <h2>عن الكورس</h2>
+            <p class="prose">${esc(course.description).replace(/\n/g, '<br>')}</p>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h2>محتوى الكورس</h2><span class="muted small">${lessons.length} درس</span></div>
+            <ul class="lesson-list">${lessonRows || '<li class="muted">الدروس هتتضاف قريب</li>'}</ul>
+          </div>
+        </div>
+        <aside class="course-side">
+          ${priceCard}
+          <div class="panel small-panel">
+            <h3>محتاج مساعدة؟</h3>
+            <p class="muted small">كلّمنا على واتساب أو ابعت إيميل وهنرد عليك.</p>
+            <a class="btn btn-ghost btn-block btn-sm" href="https://wa.me/${esc(settings.whatsapp_number)}" target="_blank" rel="noopener">واتساب الأكاديمية</a>
+          </div>
+        </aside>
+      </div>
+    </section>`
+  });
+}
+
+function previewPage({ settings, lesson, course, user }) {
+  return layout({
+    title: lesson.title,
+    settings,
+    user,
+    active: 'courses',
+    body: `
+    <section class="section">
+      <div class="container narrow">
+        <a class="crumb" href="/courses/${course.id}">← ${esc(course.title)}</a>
+        <h1 class="page-title">${esc(lesson.title)}</h1>
+        <p class="muted">معاينة مجانية</p>
+        ${videoEmbed(lesson.video_url, lesson.title)}
+        ${lesson.description ? `<div class="panel"><p class="prose">${esc(lesson.description)}</p></div>` : ''}
+        <div class="panel center-panel">
+          <h3>عايز تكمل الكورس؟</h3>
+          <p class="muted">اشترك وافتح كل الدروس على حسابك.</p>
+          <a class="btn btn-primary" href="/courses/${course.id}">تفاصيل الكورس</a>
+        </div>
+      </div>
+    </section>`
+  });
+}
+
+function authPage({ settings, mode, user, req, courseId }) {
+  const isLogin = mode === 'login';
+  return layout({
+    title: isLogin ? 'دخول' : 'إنشاء حساب',
+    settings,
+    user,
+    body: `
+    <section class="auth-wrap">
+      <div class="auth-card">
+        <div class="auth-head">
+          <img class="brand-logo lg" src="/public/logo-192.jpg" alt="Tecno Soft" width="76" height="76">
+          <h1>${isLogin ? 'أهلاً بيك تاني 👋' : 'اعمل حسابك في دقيقة'}</h1>
+          <p class="muted">${isLogin ? 'ادخل على حسابك وكمّل الكورسات اللي بدأتها.' : 'سجّل بياناتك واختار كورسك وابدأ التعلم.'}</p>
+        </div>
+        ${flash(req)}
+        <form method="post" action="${isLogin ? '/login' : '/register'}" class="form">
+          <input type="hidden" name="_csrf" value="${esc(user ? user.csrf : req.csrf)}">
+          ${courseId ? `<input type="hidden" name="course" value="${esc(courseId)}">` : ''}
+          ${isLogin ? '' : `<label>الاسم بالكامل<input type="text" name="name" required placeholder="مثال: أحمد محمد"></label>`}
+          <label>البريد الإلكتروني<input type="email" name="email" required placeholder="you@example.com" dir="ltr"></label>
+          ${isLogin ? '' : `<label>رقم الموبايل<input type="tel" name="phone" required placeholder="01xxxxxxxxx" dir="ltr"></label>`}
+          <label>كلمة المرور<input type="password" name="password" required minlength="6" placeholder="6 أحرف على الأقل"></label>
+          <button class="btn btn-primary btn-block btn-lg" type="submit">${isLogin ? 'دخول' : 'إنشاء الحساب'}</button>
+        </form>
+        <p class="auth-switch">${isLogin ? 'معندكش حساب؟' : 'عندك حساب بالفعل؟'} <a href="${isLogin ? '/register' : '/login'}">${isLogin ? 'أنشئ حساب' : 'ادخل'}</a></p>
+      </div>
+    </section>`
+  });
+}
+
+function dashboardPage({ settings, user, req, courses, stats, payments }) {
+  const cards = courses.length
+    ? courses
+        .map((c) => {
+          const pct = c.total ? Math.round((c.done / c.total) * 100) : 0;
+          return `<article class="my-course">
+            <div class="my-course-cover cover-${esc(c.cover_color)}">${esc(c.cover_emoji)}</div>
+            <div class="my-course-body">
+              <h3>${esc(c.title)}</h3>
+              <div class="progress"><span style="width:${pct}%"></span></div>
+              <div class="my-course-meta"><span>${c.done} من ${c.total} درس</span><span>${pct}%</span></div>
+              <a class="btn btn-primary btn-sm" href="/learn/${c.id}">${pct > 0 ? 'كمّل التعلم' : 'ابدأ الآن'}</a>
+            </div>
+          </article>`;
+        })
+        .join('')
+    : emptyState(icon('book', 30), 'لسه ماعندكش كورسات', 'تصفح الكورسات واشترك في اللي يناسبك.', '<a class="btn btn-primary" href="/courses">تصفح الكورسات</a>');
+
+  const pending = payments.filter((p) => p.status === 'pending');
+  const pendingNote = pending.length
+    ? `<div class="flash flash-info">⏳ عندك ${pending.length} طلب دفع قيد المراجعة. هنفتح الكورس بعد التأكيد.</div>`
+    : '';
+
+  return layout({
+    title: 'لوحتي',
+    settings,
+    user,
+    body: `
+    <section class="dash-head">
+      <div class="container">
+        <div>
+          <span class="eyebrow">لوحة الطالب</span>
+          <h1>أهلاً ${esc(user.name)}</h1>
+          <p class="muted">كمّل من حيث ما وقفت.</p>
+        </div>
+        <div class="dash-stats">
+          <div class="mini-stat"><strong>${stats.courses}</strong><span>كورس</span></div>
+          <div class="mini-stat"><strong>${stats.lessons}</strong><span>درس مكتمل</span></div>
+          <div class="mini-stat"><strong>${stats.certificates}</strong><span>شهادة</span></div>
+        </div>
+      </div>
+    </section>
+    <section class="section">
+      <div class="container">
+        ${flash(req)}
+        ${pendingNote}
+        <h2 class="block-title">كورساتي</h2>
+        <div class="my-courses">${cards}</div>
+        <div class="dash-links">
+          <a class="btn btn-ghost" href="/account">بيانات حسابي</a>
+          <a class="btn btn-ghost" href="/courses">تصفح كورسات جديدة</a>
+        </div>
+      </div>
+    </section>`
+  });
+}
+
+function learnPage({ settings, user, course, lessons, current, completedIds, enrollment, req }) {
+  const idx = lessons.findIndex((l) => l.id === current.id);
+  const prev = idx > 0 ? lessons[idx - 1] : null;
+  const next = idx < lessons.length - 1 ? lessons[idx + 1] : null;
+  const done = completedIds.has(current.id);
+  const pct = lessons.length ? Math.round((completedIds.size / lessons.length) * 100) : 0;
+
+  const sidebar = lessons
+    .map(
+      (l, i) => `<a class="side-lesson ${l.id === current.id ? 'is-current' : ''} ${completedIds.has(l.id) ? 'is-done' : ''}" href="/learn/${course.id}/${l.id}">
+        <span class="side-check">${completedIds.has(l.id) ? '✓' : i + 1}</span>
+        <span class="side-title">${esc(l.title)}</span>
+        <span class="side-dur">${l.duration_min ? l.duration_min + 'د' : ''}</span>
+      </a>`
+    )
+    .join('');
+
+  return layout({
+    title: current.title,
+    settings,
+    user,
+    bodyClass: 'learn-body',
+    body: `
+    <div class="learn-bar">
+      <div class="container learn-bar-inner">
+        <a class="crumb light" href="/dashboard">← لوحتي</a>
+        <span class="learn-course">${esc(course.cover_emoji)} ${esc(course.title)}</span>
+        <div class="learn-progress"><div class="progress"><span style="width:${pct}%"></span></div><span>${pct}%</span></div>
+      </div>
+    </div>
+    <div class="container learn-layout">
+      <aside class="learn-side">
+        <h3>محتوى الكورس</h3>
+        <div class="side-list">${sidebar}</div>
+      </aside>
+      <section class="learn-main">
+        ${flash(req)}
+        ${videoEmbed(current.video_url, current.title)}
+        <div class="learn-head">
+          <div>
+            <h1>${esc(current.title)}</h1>
+            <p class="muted">${current.duration_min ? current.duration_min + ' دقيقة' : ''} • الدرس ${idx + 1} من ${lessons.length}</p>
+          </div>
+          <form method="post" action="/learn/${course.id}/${current.id}/complete" class="inline-form">
+            <input type="hidden" name="_csrf" value="${esc(user.csrf)}">
+            <button class="btn ${done ? 'btn-quiet' : 'btn-primary'}" type="submit">${done ? '✓ تم إكماله' : 'علّم كمكتمل'}</button>
+          </form>
+        </div>
+        ${current.description ? `<div class="panel"><p class="prose">${esc(current.description)}</p></div>` : ''}
+        <div class="learn-nav">
+          ${prev ? `<a class="btn btn-ghost" href="/learn/${course.id}/${prev.id}">→ الدرس السابق</a>` : '<span></span>'}
+          ${next ? `<a class="btn btn-primary" href="/learn/${course.id}/${next.id}">الدرس التالي ←</a>` : `<a class="btn btn-primary" href="/dashboard">إنهاء الكورس</a>`}
+        </div>
+      </section>
+    </div>`
+  });
+}
+
+function payPage({ settings, user, course, enrollment, payments, req, selected }) {
+  const method = selected || (payments[0] && payments[0].method) || 'instapay';
+  const history = payments.length
+    ? `<div class="panel"><h3>طلبات الدفع السابقة</h3><div class="table-wrap"><table class="table">
+        <thead><tr><th>التاريخ</th><th>الطريقة</th><th>المبلغ</th><th>رقم العملية</th><th>الحالة</th></tr></thead>
+        <tbody>${payments
+          .map(
+            (p) => `<tr><td>${fmtDate(p.created_at)}</td><td>${p.method === 'instapay' ? 'إنستاباي' : 'فودافون كاش'}</td><td>${money(p.amount)}</td><td dir="ltr">${esc(p.reference)}</td><td>${statusBadge(p.status)}</td></tr>`
+          )
+          .join('')}</tbody></table></div></div>`
+    : '';
+
+  const pending = enrollment && enrollment.status === 'pending';
+  return layout({
+    title: `الدفع - ${course.title}`,
+    settings,
+    user,
+    body: `
+    <section class="page-head">
+      <div class="container">
+        <span class="eyebrow">إتمام الاشتراك</span>
+        <h1>${esc(course.title)}</h1>
+        <p class="muted">حوّل المبلغ وابعت رقم العملية، وهنفتحلك الكورس بعد التأكيد.</p>
+      </div>
+    </section>
+    <section class="section">
+      <div class="container pay-layout">
+        <div class="pay-main">
+          ${flash(req)}
+          <div class="panel">
+            <h2>١. حوّل المبلغ</h2>
+            <p class="muted">المبلغ المطلوب: <strong class="big-price">${money(course.price)}</strong></p>
+            <div class="pay-methods">
+              <button type="button" class="pay-method ${method === 'instapay' ? 'is-active' : ''}" data-method="instapay" onclick="selectMethod('instapay')">
+                <span class="pm-icon">${icon('card', 22)}</span><span><strong>إنستاباي</strong><small>تحويل فوري من تطبيق البنك</small></span>
+              </button>
+              <button type="button" class="pay-method ${method === 'vodafone' ? 'is-active' : ''}" data-method="vodafone" onclick="selectMethod('vodafone')">
+                <span class="pm-icon">${icon('money', 22)}</span><span><strong>فودافون كاش</strong><small>تحويل من محفظة الموبايل</small></span>
+              </button>
+            </div>
+            <div class="pay-target" id="target-instapay" ${method === 'instapay' ? '' : 'hidden'}>
+              <span class="muted small">عنوان إنستاباي</span>
+              <div class="copy-row"><code dir="ltr">${esc(settings.instapay_address)}</code><button type="button" class="btn btn-quiet btn-sm" onclick="copyText('${esc(settings.instapay_address)}', this)">نسخ</button></div>
+            </div>
+            <div class="pay-target" id="target-vodafone" ${method === 'vodafone' ? '' : 'hidden'}>
+              <span class="muted small">رقم فودافون كاش</span>
+              <div class="copy-row"><code dir="ltr">${esc(settings.vodafone_number)}</code><button type="button" class="btn btn-quiet btn-sm" onclick="copyText('${esc(settings.vodafone_number)}', this)">نسخ</button></div>
+            </div>
+            <p class="muted small">${esc(settings.payment_note)}</p>
+          </div>
+
+          <div class="panel">
+            <h2>٢. ابعت بيانات التحويل</h2>
+            ${pending ? `<div class="flash flash-info">عندك طلب قيد المراجعة لنفس الكورس. لو حوّلت تاني ابعت البيانات وهنراجعها.</div>` : ''}
+            <form method="post" action="/pay/${course.id}" class="form">
+              <input type="hidden" name="_csrf" value="${esc(user.csrf)}">
+              <div class="form-row">
+                <label>طريقة الدفع
+                  <select name="method" id="method-select">
+                    <option value="instapay" ${method === 'instapay' ? 'selected' : ''}>إنستاباي</option>
+                    <option value="vodafone" ${method === 'vodafone' ? 'selected' : ''}>فودافون كاش</option>
+                  </select>
+                </label>
+                <label>المبلغ المحوّل
+                  <input type="number" name="amount" value="${course.price}" min="1" required>
+                </label>
+              </div>
+              <label>رقم العملية / المرجع
+                <input type="text" name="reference" required placeholder="مثال: 123456789" dir="ltr">
+              </label>
+              <label>رقم الموبايل اللي حوّلت منه
+                <input type="tel" name="sender_phone" placeholder="01xxxxxxxxx" dir="ltr">
+              </label>
+              <label>ملاحظات (اختياري)
+                <textarea name="note" rows="3" placeholder="أي تفاصيل تساعدنا في المراجعة"></textarea>
+              </label>
+              <button class="btn btn-primary btn-block btn-lg" type="submit">إرسال طلب الدفع</button>
+            </form>
+          </div>
+          ${history}
+        </div>
+        <aside class="pay-side">
+          <div class="panel">
+            <h3>ملخص الطلب</h3>
+            <div class="summary-row"><span>الكورس</span><strong>${esc(course.title)}</strong></div>
+            <div class="summary-row"><span>السعر</span><strong>${money(course.price)}</strong></div>
+            <div class="summary-row"><span>الحالة</span><span>${enrollment ? statusBadge(enrollment.status) : '<span class="badge badge-muted">لم يبدأ</span>'}</span></div>
+            <hr>
+            <p class="muted small">لو محتاج مساعدة في التحويل كلّمنا على واتساب.</p>
+            <a class="btn btn-ghost btn-block btn-sm" href="https://wa.me/${esc(settings.whatsapp_number)}" target="_blank" rel="noopener">واتساب الأكاديمية</a>
+          </div>
+        </aside>
+      </div>
+    </section>`
+  });
+}
+
+function accountPage({ settings, user, req, profile, stats, payments }) {
+  const rows = payments.length
+    ? payments
+        .map(
+          (p) => `<tr><td>${fmtDate(p.created_at)}</td><td>${esc(p.course_title)}</td><td>${p.method === 'instapay' ? 'إنستاباي' : 'فودافون كاش'}</td><td>${money(p.amount)}</td><td>${statusBadge(p.status)}</td></tr>`
+        )
+        .join('')
+    : '';
+  return layout({
+    title: 'حسابي',
+    settings,
+    user,
+    body: `
+    <section class="page-head">
+      <div class="container"><span class="eyebrow">الحساب</span><h1>بياناتي</h1></div>
+    </section>
+    <section class="section">
+      <div class="container account-layout">
+        <div class="panel">
+          <h2>البيانات الشخصية</h2>
+          ${flash(req)}
+          <form method="post" action="/account" class="form">
+            <input type="hidden" name="_csrf" value="${esc(user.csrf)}">
+            <label>الاسم<input type="text" name="name" value="${esc(profile.name)}" required></label>
+            <label>البريد الإلكتروني<input type="email" value="${esc(profile.email)}" disabled dir="ltr"></label>
+            <label>رقم الموبايل<input type="tel" name="phone" value="${esc(profile.phone)}" dir="ltr"></label>
+            <button class="btn btn-primary" type="submit">حفظ التعديلات</button>
+          </form>
+          <hr>
+          <h3>تغيير كلمة المرور</h3>
+          <form method="post" action="/account/password" class="form">
+            <input type="hidden" name="_csrf" value="${esc(user.csrf)}">
+            <label>كلمة المرور الحالية<input type="password" name="current" required></label>
+            <label>كلمة المرور الجديدة<input type="password" name="next" required minlength="6"></label>
+            <button class="btn btn-ghost" type="submit">تغيير كلمة المرور</button>
+          </form>
+        </div>
+        <div class="panel">
+          <h2>ملخص</h2>
+          <div class="summary-row"><span>كورسات مفتوحة</span><strong>${stats.courses}</strong></div>
+          <div class="summary-row"><span>دروس مكتملة</span><strong>${stats.lessons}</strong></div>
+          <div class="summary-row"><span>طلبات دفع</span><strong>${payments.length}</strong></div>
+          <hr>
+          <h3>سجل المدفوعات</h3>
+          ${rows ? `<div class="table-wrap"><table class="table"><thead><tr><th>التاريخ</th><th>الكورس</th><th>الطريقة</th><th>المبلغ</th><th>الحالة</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="muted">مفيش مدفوعات لسه.</p>'}
+        </div>
+      </div>
+    </section>`
+  });
+}
+
+function notFoundPage({ settings, user }) {
+  return layout({
+    title: 'الصفحة غير موجودة',
+    settings,
+    user,
+    body: `<section class="section"><div class="container narrow center-panel">
+      <div class="empty-state"><div class="empty-icon">${icon('info', 30)}</div><h3>الصفحة غير موجودة</h3><p>يمكن الرابط اتغير أو الصفحة اتشالت.</p><a class="btn btn-primary" href="/">الرئيسية</a></div>
+    </div></section>`
+  });
+}
+
+module.exports = {
+  homePage,
+  coursesPage,
+  coursePage,
+  previewPage,
+  authPage,
+  dashboardPage,
+  learnPage,
+  payPage,
+  accountPage,
+  notFoundPage
+};
