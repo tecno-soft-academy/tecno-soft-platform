@@ -1,6 +1,27 @@
 'use strict';
 
 const { esc, money, fmtDate, videoEmbed, statusBadge, flash, layout, emptyState, icon } = require('./ui');
+const video = require('./video');
+
+/* Protected player: direct file URLs are proxied through a signed, expiring
+   link tied to the student, and the account name is watermarked on the video. */
+function videoPlayer(lesson, user) {
+  if (!lesson.video_url) return videoEmbed('', lesson.title);
+  const mark = `<div class="video-mark">${esc(user.name)} • ${esc(user.email)}</div>`;
+  if (!video.isFile(lesson.video_url)) {
+    return `<div class="video-guard" oncontextmenu="return false">
+      ${videoEmbed(lesson.video_url, lesson.title)}
+      ${mark}
+    </div>`;
+  }
+  const { exp, t } = video.sign(user.id, lesson.id);
+  return `<div class="video-guard" oncontextmenu="return false">
+    <div class="video-frame">
+      <video controls controlsList="nodownload noplaybackrate" disablePictureInPicture playsinline preload="metadata" src="/stream/${lesson.id}?e=${exp}&amp;t=${t}"></video>
+    </div>
+    ${mark}
+  </div>`;
+}
 
 function courseCard(c, opts = {}) {
   return `<article class="course-card">
@@ -375,7 +396,7 @@ function learnPage({ settings, user, course, lessons, current, completedIds, enr
       </aside>
       <section class="learn-main">
         ${flash(req)}
-        ${videoEmbed(current.video_url, current.title)}
+        ${videoPlayer(current, user)}
         <div class="learn-head">
           <div>
             <h1>${esc(current.title)}</h1>
@@ -556,6 +577,7 @@ function notFoundPage({ settings, user }) {
 }
 
 module.exports = {
+  videoPlayer,
   homePage,
   coursesPage,
   coursePage,

@@ -5,8 +5,10 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { URL } = require('url');
+const { Readable } = require('stream');
 
 const { db, getSettings, setSetting, log, DEFAULT_SETTINGS } = require('./db');
+const video = require('./video');
 const auth = require('./auth');
 const { seed } = require('./seed');
 const { esc } = require('./ui');
@@ -206,6 +208,45 @@ function requireAdmin(req, res) {
   return user;
 }
 
+
+/* -------------------------------- streaming -------------------------------- */
+
+async function streamVideo(req, res, lesson) {
+  let target;
+  try {
+    target = new URL(lesson.video_url);
+  } catch {
+    return send(res, 404, 'Not found', { 'Content-Type': 'text/plain' });
+  }
+  if (!/^https?:$/.test(target.protocol)) {
+    return send(res, 400, 'Bad video URL', { 'Content-Type': 'text/plain' });
+  }
+  const headers = {};
+  if (req.headers.range) headers.Range = req.headers.range;
+  let upstream;
+  try {
+    upstream = await fetch(target, { headers, redirect: 'follow' });
+  } catch {
+    return send(res, 502, 'Video source unavailable', { 'Content-Type': 'text/plain' });
+  }
+  if (!upstream.ok && upstream.status !== 206) {
+    return send(res, 502, 'Video source unavailable', { 'Content-Type': 'text/plain' });
+  }
+  const out = {
+    'Content-Type': upstream.headers.get('content-type') || 'video/mp4',
+    'Accept-Ranges': 'bytes',
+    'Cache-Control': 'no-store, private',
+    'Content-Disposition': 'inline'
+  };
+  const len = upstream.headers.get('content-length');
+  const range = upstream.headers.get('content-range');
+  if (len) out['Content-Length'] = len;
+  if (range) out['Content-Range'] = range;
+  res.writeHead(upstream.status === 206 ? 206 : 200, out);
+  if (!upstream.body) return res.end();
+  Readable.fromWeb(upstream.body).on('error', () => res.destroy()).pipe(res);
+}
+
 /* ---------------------------------- routing --------------------------------- */
 
 const server = http.createServer(async (req, res) => {
@@ -389,6 +430,21 @@ async function handleGet(req, res, pathname, url) {
       200,
       pub.learnPage({ settings, user: u, course, lessons, current: lesson, completedIds, enrollment: enr, req })
     );
+  }
+
+  if ((m = pathname.match(/^\/stream\/(\d+)$/))) {
+    const session = auth.getSession(req);
+    if (!session) return send(res, 403, 'Forbidden', { 'Content-Type': 'text/plain' });
+    const lesson = db.prepare('SELECT * FROM lessons WHERE id = ?').get(Number(m[1]));
+    if (!lesson) return send(res, 404, 'Not found', { 'Content-Type': 'text/plain' });
+    if (!video.verify(session.user.id, lesson.id, url.searchParams.get('e'), url.searchParams.get('t'))) {
+      return send(res, 403, 'Link expired', { 'Content-Type': 'text/plain' });
+    }
+    const enr = getEnrollment(session.user.id, lesson.course_id);
+    if (!enr || enr.status !== 'active') {
+      return send(res, 403, 'Forbidden', { 'Content-Type': 'text/plain' });
+    }
+    return streamVideo(req, res, lesson);
   }
 
   if ((m = pathname.match(/^\/pay\/(\d+)$/))) {

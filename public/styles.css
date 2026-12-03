@@ -593,3 +593,15 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .95em; 
   .section-head { flex-wrap: wrap; }
   .section-head h2 { font-size: 1.25rem; }
 }
+
+/* protected video */
+.video-guard { position: relative; }
+.video-guard .video-frame { margin-bottom: 1.2rem; }
+.video-guard video::-webkit-media-controls-enclosure { overflow: hidden; }
+.video-mark {
+  position: absolute; top: 14px; inset-inline-start: 14px; z-index: 3;
+  background: rgba(4, 12, 30, .45); color: rgba(255, 255, 255, .82);
+  font-size: .72rem; padding: .25rem .6rem; border-radius: 8px; pointer-events: none;
+  backdrop-filter: blur(4px); max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.video-note { display: flex; align-items: center; gap: .5rem; color: #9fb6d4; font-size: .82rem; margin: -.4rem 0 1rem; }
