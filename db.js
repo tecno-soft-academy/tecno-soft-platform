@@ -142,24 +142,7 @@ CREATE INDEX IF NOT EXISTS idx_pay_status ON payments(status, created_at);
 CREATE INDEX IF NOT EXISTS idx_sessions_exp ON sessions(expires_at);
 `);
 
-const DEFAULT_SETTINGS = {
-  academy_name: 'تكنو سوفت أكاديمية',
-  academy_short: 'Tecno Soft',
-  tagline: 'تعلّم مهارات المستقبل من مكان واحد',
-  hero_title: 'ابدأ رحلتك في البرمجة والتكنولوجيا',
-  hero_text: 'كورسات عملية بلغة عربية بسيطة، متابعة مباشرة، وشهادة بعد إتمام الكورس. سجّل حسابك وابدأ من النهاردة.',
-  about_text: 'أكاديمية تكنو سوفت متخصصة في تدريس البرمجة وعلوم الحاسب لطلاب المدارس والجامعات. بنشرح خطوة بخطوة وبطريقة عملية، وبنمشي مع الطالب لحد ما يبقى قادر يعمل مشروعه بنفسه.',
-  instapay_address: 'amr@instapay',
-  vodafone_number: '01000000000',
-  whatsapp_number: '201000000000',
-  support_email: 'support@tecnosoft.academy',
-  address_text: 'بنها - القليوبية - مصر',
-  facebook_url: '',
-  youtube_url: '',
-  announcement: 'التسجيل مفتوح لكورسات الترم الحالي — الأماكن محدودة.',
-  payment_note: 'بعد التحويل ابعت رقم العملية من صفحة الكورس، وهنراجع السداد ونفتحلك الكورس على حسابك في أسرع وقت.',
-  bank_note: ''
-};
+const { DEFAULT_SETTINGS } = require('./content');
 
 function getSettings() {
   const rows = db.prepare('SELECT key, value FROM settings').all();
