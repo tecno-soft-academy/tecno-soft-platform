@@ -576,6 +576,78 @@ function notFoundPage({ settings, user }) {
   });
 }
 
+function inboxPage({ settings, user, req, rows, unread }) {
+  const list = rows.length
+    ? rows
+        .map(
+          (msg) => `<a class="inbox-item${msg.read_at ? '' : ' is-unread'}" href="/inbox/${msg.id}">
+        <div class="inbox-item-main">
+          <strong>${esc(msg.subject)}</strong>
+          <p class="muted small">${esc(String(msg.body || '').slice(0, 120))}${String(msg.body || '').length > 120 ? '…' : ''}</p>
+          <div class="inbox-meta">
+            ${msg.course_title ? `<span class="chip">${esc(msg.course_title)}</span>` : ''}
+            ${msg.file_count ? `<span class="chip">${msg.file_count} مرفق</span>` : ''}
+            <span class="muted small">${fmtDate(msg.created_at, true)}</span>
+          </div>
+        </div>
+        ${msg.read_at ? '' : '<span class="dot" aria-label="جديدة"></span>'}
+      </a>`
+        )
+        .join('')
+    : emptyState(icon('info', 30), 'صندوق الوارد فاضي', 'أي رسالة من الأكاديمية هتظهر هنا.', '<a class="btn btn-primary" href="/dashboard">لوحتي</a>');
+
+  return layout({
+    title: 'صندوق الوارد',
+    settings,
+    user,
+    active: 'inbox',
+    body: `
+    <section class="dash-head">
+      <div class="container">
+        <div>
+          <span class="eyebrow">الرسائل</span>
+          <h1>صندوق الوارد</h1>
+          <p class="muted">${unread ? `عندك ${unread} رسالة جديدة` : 'كل الرسايل اتقرأت'}</p>
+        </div>
+        <div class="dash-stats"><div class="mini-stat"><strong>${rows.length}</strong><span>رسالة</span></div><div class="mini-stat"><strong>${unread}</strong><span>جديدة</span></div></div>
+      </div>
+    </section>
+    <section class="section"><div class="container narrow">${flash(req)}<div class="inbox-list">${list}</div></div></section>`
+  });
+}
+
+function messagePage({ settings, user, req, message, files }) {
+  const attachments = files.length
+    ? `<div class="msg-files"><h3>المرفقات</h3>${files
+        .map(
+          (f) => `<a class="msg-file" href="/inbox/file/${f.id}" target="_blank" rel="noopener">${icon('info', 16)}
+            <span>${esc(f.filename)}</span><span class="muted small">${Math.max(1, Math.round(f.byte_size / 1024))} ك.ب</span></a>`
+        )
+        .join('')}</div>`
+    : '';
+
+  return layout({
+    title: message.subject,
+    settings,
+    user,
+    active: 'inbox',
+    body: `
+    <section class="section"><div class="container narrow">
+      ${flash(req)}
+      <a class="back-link" href="/inbox">→ رجوع للوارد</a>
+      <article class="panel msg-view">
+        <h1>${esc(message.subject)}</h1>
+        <div class="msg-meta muted small">
+          <span>${fmtDate(message.created_at, true)}</span>
+          ${message.course_title ? `<span class="chip">${esc(message.course_title)}</span>` : ''}
+        </div>
+        <div class="msg-body">${esc(message.body)}</div>
+        ${attachments}
+      </article>
+    </div></section>`
+  });
+}
+
 module.exports = {
   videoPlayer,
   homePage,
@@ -587,5 +659,7 @@ module.exports = {
   learnPage,
   payPage,
   accountPage,
+  inboxPage,
+  messagePage,
   notFoundPage
 };

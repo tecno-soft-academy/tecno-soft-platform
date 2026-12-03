@@ -105,7 +105,37 @@ CREATE TABLE IF NOT EXISTS logs (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+CREATE TABLE IF NOT EXISTS messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  course_id INTEGER,
+  user_id INTEGER,
+  audience TEXT NOT NULL DEFAULT 'course',
+  subject TEXT NOT NULL,
+  body TEXT NOT NULL DEFAULT '',
+  recipients INTEGER NOT NULL DEFAULT 0,
+  created_by INTEGER,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS message_recipients (
+  message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  read_at TEXT,
+  PRIMARY KEY (message_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS message_files (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  filename TEXT NOT NULL,
+  mime_type TEXT NOT NULL DEFAULT 'application/octet-stream',
+  byte_size INTEGER NOT NULL DEFAULT 0,
+  data TEXT NOT NULL DEFAULT ''
+);
+
 CREATE INDEX IF NOT EXISTS idx_lessons_course ON lessons(course_id, sort_order);
+CREATE INDEX IF NOT EXISTS idx_msg_recip_user ON message_recipients(user_id, read_at);
+CREATE INDEX IF NOT EXISTS idx_msg_files ON message_files(message_id);
 CREATE INDEX IF NOT EXISTS idx_enroll_user ON enrollments(user_id);
 CREATE INDEX IF NOT EXISTS idx_enroll_course ON enrollments(course_id);
 CREATE INDEX IF NOT EXISTS idx_pay_status ON payments(status, created_at);

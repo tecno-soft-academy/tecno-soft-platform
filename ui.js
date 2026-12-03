@@ -20,7 +20,8 @@ const ICONS = {
   user: '<circle cx="12" cy="8" r="3.5"/><path d="M4 21a8 8 0 0 1 16 0"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/>',
-  check: '<path d="M4 12.5l5 5L20 6.5"/>'
+  check: '<path d="M4 12.5l5 5L20 6.5"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>'
 };
 
 function icon(name, size = 18) {
@@ -109,6 +110,7 @@ function layout({ title, body, user, active = '', bodyClass = '', settings }) {
   const userArea = user
     ? `<div class="user-menu">
          ${user.role === 'admin' ? `<a class="btn btn-ghost btn-sm" href="/admin">لوحة التحكم</a>` : ''}
+         ${user.role === 'admin' ? '' : `<a class="btn btn-ghost btn-sm inbox-link" href="/inbox">${icon('mail', 16)} الوارد${user.unreadCount ? `<span class="nav-badge">${user.unreadCount}</span>` : ''}</a>`}
          <a class="btn btn-primary btn-sm" href="${user.role === 'admin' ? '/admin' : '/dashboard'}">حسابي</a>
          <form method="post" action="/logout" class="inline-form"><input type="hidden" name="_csrf" value="${esc(user.csrf)}"><button class="btn btn-quiet btn-sm" type="submit">خروج</button></form>
        </div>`

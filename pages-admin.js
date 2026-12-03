@@ -28,6 +28,7 @@ function adminShell({ title, user, settings, active, body, req }) {
       ${item('/admin/payments', `${icon('card')} المدفوعات`, 'payments', adminBadge(user.pendingCount))}
       ${item('/admin/students', `${icon('users')} الطلاب`, 'students')}
       ${item('/admin/courses', `${icon('book')} الكورسات`, 'courses')}
+      ${item('/admin/messages', `${icon('mail')} الرسائل`, 'messages')}
       ${item('/admin/settings', `${icon('gear')} الإعدادات`, 'settings')}
     </nav>
     <div class="side-foot">
@@ -466,4 +467,75 @@ function adminSettings({ user, settings, req }) {
   });
 }
 
-module.exports = { adminDashboard, adminPayments, adminStudents, adminStudent, adminCourses, adminCourseEdit, adminSettings };
+function adminMessages({ user, settings, req, students, courses, sent }) {
+  const courseOptions = courses.map((c) => `<option value="${c.id}">${esc(c.title)}</option>`).join('');
+  const studentOptions = students
+    .map((s) => `<option value="${s.id}">${esc(s.name)} — ${esc(s.email)}</option>`)
+    .join('');
+
+  const rows = sent.length
+    ? sent
+        .map((msg) => {
+          const audience =
+            msg.audience === 'one'
+              ? `طالب واحد: ${esc(msg.student_name || '—')}`
+              : `كل طلاب: ${esc(msg.course_title || '—')}`;
+          return `<tr>
+        <td><strong>${esc(msg.subject)}</strong><details class="msg-details"><summary>عرض النص</summary><div class="msg-preview">${esc(msg.body)}</div></details></td>
+        <td>${audience}</td>
+        <td>${msg.recipient_count} طالب<div class="muted small">اتقرأت من ${msg.read_count}</div></td>
+        <td>${msg.file_count ? `${msg.file_count} مرفق` : '—'}</td>
+        <td>${fmtDate(msg.created_at, true)}</td>
+      </tr>`;
+        })
+        .join('')
+    : `<tr><td colspan="5" class="muted center">لسه مفيش رسايل مبعوتة</td></tr>`;
+
+  return adminShell({
+    title: 'الرسائل',
+    user,
+    settings,
+    req,
+    active: 'messages',
+    body: `
+    <div class="panel">
+      <h2 class="panel-title">رسالة جديدة</h2>
+      <form method="post" action="/admin/messages" enctype="multipart/form-data" class="compose-form">
+        <input type="hidden" name="_csrf" value="${esc(user.csrf)}">
+        <div class="compose-row">
+          <label class="field">
+            <span>المستلمون</span>
+            <select name="audience" id="audience-select" onchange="document.getElementById('course-field').hidden = this.value !== 'course'; document.getElementById('student-field').hidden = this.value !== 'one';">
+              <option value="course">كل طلاب كورس</option>
+              <option value="one">طالب واحد</option>
+            </select>
+          </label>
+          <label class="field" id="course-field">
+            <span>الكورس</span>
+            <select name="course_id">${courseOptions || '<option value="0">مفيش كورسات</option>'}</select>
+          </label>
+          <label class="field" id="student-field" hidden>
+            <span>الطالب</span>
+            <select name="student_id">${studentOptions || '<option value="0">مفيش طلاب</option>'}</select>
+          </label>
+        </div>
+        <label class="field"><span>عنوان الرسالة</span><input type="text" name="subject" maxlength="200" required placeholder="مثال: موعد الحصة القادمة"></label>
+        <label class="field"><span>نص الرسالة</span><textarea name="text" rows="7" maxlength="8000" required placeholder="اكتب الرسالة هنا..."></textarea></label>
+        <label class="field"><span>مرفقات (PDF أو HTML، أقصى 4 ميجا للملف)</span><input type="file" name="file1" accept=".pdf,.html,application/pdf,text/html"></label>
+        <label class="field"><span>مرفق تاني (اختياري)</span><input type="file" name="file2" accept=".pdf,.html,application/pdf,text/html"></label>
+        <p class="muted small">الرسالة بتوصل لصندوق الطالب جوه الموقع، وبتظهر له إشعار بعدد الرسايل الجديدة.</p>
+        <button class="btn btn-primary" type="submit">إرسال الرسالة</button>
+      </form>
+    </div>
+
+    <div class="panel">
+      <h2 class="panel-title">الرسايل المبعوتة</h2>
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>الرسالة</th><th>المستلمون</th><th>الوصول</th><th>المرفقات</th><th>التاريخ</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table></div>
+    </div>`
+  });
+}
+
+module.exports = { adminDashboard, adminPayments, adminStudents, adminStudent, adminCourses, adminCourseEdit, adminSettings, adminMessages };

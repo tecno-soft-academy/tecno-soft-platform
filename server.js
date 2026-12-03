@@ -66,6 +66,67 @@ function readBody(req) {
   });
 }
 
+function readRaw(req, maxBytes) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > maxBytes) {
+        reject(new Error('too-large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+
+/* Minimal multipart/form-data reader so the admin can attach PDF/HTML files to
+   a message. Uploads are capped and stored in the database, because the hosting
+   filesystem is wiped on every restart. */
+async function readMultipart(req, maxBytes = 12 * 1024 * 1024) {
+  const ct = String(req.headers['content-type'] || '');
+  const bm = ct.match(/boundary=(?:"([^"]+)"|([^;]+))/i);
+  if (!bm) throw new Error('bad-multipart');
+  const boundary = Buffer.from('--' + (bm[1] || bm[2]).trim());
+  const raw = await readRaw(req, maxBytes);
+  const fields = {};
+  const files = [];
+  let idx = raw.indexOf(boundary);
+  while (idx !== -1) {
+    let start = idx + boundary.length;
+    if (raw.slice(start, start + 2).toString() === '--') break;
+    if (raw.slice(start, start + 2).toString() === '\r\n') start += 2;
+    const next = raw.indexOf(boundary, start);
+    if (next === -1) break;
+    const part = raw.slice(start, next - 2);
+    const sep = part.indexOf('\r\n\r\n');
+    if (sep !== -1) {
+      const head = part.slice(0, sep).toString('utf8');
+      const content = part.slice(sep + 4);
+      const nameM = head.match(/name="([^"]*)"/i);
+      const fileM = head.match(/filename="([^"]*)"/i);
+      const typeM = head.match(/content-type:\s*([^\r\n]+)/i);
+      const name = nameM ? nameM[1] : '';
+      if (fileM && fileM[1] && content.length) {
+        files.push({
+          field: name,
+          filename: fileM[1],
+          mime: typeM ? typeM[1].trim() : 'application/octet-stream',
+          data: content
+        });
+      } else if (name) {
+        fields[name] = content.toString('utf8');
+      }
+    }
+    idx = next;
+  }
+  return { fields, files };
+}
+
 function str(v, max = 500) {
   return String(v ?? '').trim().slice(0, max);
 }
@@ -178,11 +239,18 @@ function pendingCount() {
   return db.prepare("SELECT COUNT(*) AS c FROM payments WHERE status = 'pending'").get().c;
 }
 
+function unreadCount(userId) {
+  return db
+    .prepare('SELECT COUNT(*) AS c FROM message_recipients WHERE user_id = ? AND read_at IS NULL')
+    .get(userId).c;
+}
+
 function withSession(req) {
   const session = auth.getSession(req);
   if (!session) return null;
   const user = { ...session.user, csrf: session.csrf };
   if (user.role === 'admin') user.pendingCount = pendingCount();
+  else user.unreadCount = unreadCount(user.id);
   return user;
 }
 
@@ -268,12 +336,21 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/favicon.ico') return send(res, 204, '');
 
     if (method === 'POST') {
-      const body = await readBody(req);
+      const ct = String(req.headers['content-type'] || '');
+      let body;
+      let files = [];
+      if (ct.startsWith('multipart/form-data')) {
+        const parsed = await readMultipart(req);
+        body = parsed.fields;
+        files = parsed.files;
+      } else {
+        body = await readBody(req);
+      }
       const session = auth.getSession(req);
       if (!checkCsrf(req, body, session)) {
         return send(res, 403, page403(), { 'Content-Type': 'text/html; charset=utf-8' });
       }
-      return await handlePost(req, res, pathname, url, body);
+      return await handlePost(req, res, pathname, url, body, files);
     }
 
     return await handleGet(req, res, pathname, url);
@@ -477,6 +554,64 @@ async function handleGet(req, res, pathname, url) {
     return send(res, 200, pub.accountPage({ settings, user: u, req, profile, stats, payments }));
   }
 
+  if (pathname === '/inbox') {
+    const u = requireLogin(req, res);
+    if (!u) return;
+    const rows = db
+      .prepare(
+        `SELECT m.id, m.subject, m.body, m.created_at, mr.read_at, c.title AS course_title,
+           (SELECT COUNT(*) FROM message_files f WHERE f.message_id = m.id) AS file_count
+         FROM message_recipients mr JOIN messages m ON m.id = mr.message_id
+         LEFT JOIN courses c ON c.id = m.course_id
+         WHERE mr.user_id = ? ORDER BY m.id DESC LIMIT 100`
+      )
+      .all(u.id);
+    const unread = rows.filter((r) => !r.read_at).length;
+    return send(res, 200, pub.inboxPage({ settings, user: u, req, rows, unread }));
+  }
+
+  if ((m = pathname.match(/^\/inbox\/(\d+)$/))) {
+    const u = requireLogin(req, res);
+    if (!u) return;
+    const msg = db
+      .prepare(
+        `SELECT m.*, c.title AS course_title, mr.read_at FROM messages m
+         JOIN message_recipients mr ON mr.message_id = m.id AND mr.user_id = ?
+         LEFT JOIN courses c ON c.id = m.course_id
+         WHERE m.id = ?`
+      )
+      .get(u.id, Number(m[1]));
+    if (!msg) return send(res, 404, pub.notFoundPage({ settings, user: u }));
+    if (!msg.read_at) {
+      db.prepare(
+        "UPDATE message_recipients SET read_at = datetime('now') WHERE message_id = ? AND user_id = ? AND read_at IS NULL"
+      ).run(msg.id, u.id);
+    }
+    const files = db
+      .prepare('SELECT id, filename, mime_type, byte_size FROM message_files WHERE message_id = ? ORDER BY id')
+      .all(msg.id);
+    return send(res, 200, pub.messagePage({ settings, user: u, req, message: msg, files }));
+  }
+
+  if ((m = pathname.match(/^\/inbox\/file\/(\d+)$/))) {
+    const u = requireLogin(req, res);
+    if (!u) return;
+    const file = db
+      .prepare(
+        `SELECT f.* FROM message_files f JOIN message_recipients mr ON mr.message_id = f.message_id
+         WHERE f.id = ? AND mr.user_id = ?`
+      )
+      .get(Number(m[1]), u.id);
+    if (!file) return send(res, 404, 'Not found', { 'Content-Type': 'text/plain' });
+    const inline = /^application\/pdf$/i.test(file.mime_type);
+    const safeName = String(file.filename || 'file').replace(/[\r\n"]/g, '');
+    return send(res, 200, Buffer.from(file.data, 'base64'), {
+      'Content-Type': inline ? 'application/pdf' : 'application/octet-stream',
+      'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(safeName)}`,
+      'Cache-Control': 'private, no-store'
+    });
+  }
+
   if (pathname === '/admin' || pathname.startsWith('/admin/')) {
     const u = requireAdmin(req, res);
     if (!u) return;
@@ -517,6 +652,24 @@ function handleAdminGet(req, res, pathname, url, settings, user) {
       )
       .all();
     return send(res, 200, adm.adminDashboard({ user, settings, req, stats, pendingPayments, recentStudents, topCourses }));
+  }
+
+  if (pathname === '/admin/messages') {
+    const students = db
+      .prepare("SELECT id, name, email FROM users WHERE role = 'student' ORDER BY name LIMIT 500")
+      .all();
+    const courses = db.prepare('SELECT id, title FROM courses ORDER BY sort_order, id').all();
+    const sent = db
+      .prepare(
+        `SELECT m.*, c.title AS course_title, u.name AS student_name,
+           (SELECT COUNT(*) FROM message_recipients r WHERE r.message_id = m.id) AS recipient_count,
+           (SELECT COUNT(*) FROM message_recipients r WHERE r.message_id = m.id AND r.read_at IS NOT NULL) AS read_count,
+           (SELECT COUNT(*) FROM message_files f WHERE f.message_id = m.id) AS file_count
+         FROM messages m LEFT JOIN courses c ON c.id = m.course_id LEFT JOIN users u ON u.id = m.user_id
+         ORDER BY m.id DESC LIMIT 50`
+      )
+      .all();
+    return send(res, 200, adm.adminMessages({ user, settings, req, students, courses, sent }));
   }
 
   if (pathname === '/admin/payments') {
@@ -619,7 +772,7 @@ function handleAdminGet(req, res, pathname, url, settings, user) {
 
 /* ----------------------------------- POST ----------------------------------- */
 
-async function handlePost(req, res, pathname, url, body) {
+async function handlePost(req, res, pathname, url, body, files = []) {
   let m;
 
   if (pathname === '/register') {
@@ -738,14 +891,77 @@ async function handlePost(req, res, pathname, url, body) {
   if (pathname.startsWith('/admin')) {
     const u = requireAdmin(req, res);
     if (!u) return;
-    return handleAdminPost(req, res, pathname, url, body, u);
+    return handleAdminPost(req, res, pathname, url, body, u, files);
   }
 
   return redirect(res, '/');
 }
 
-function handleAdminPost(req, res, pathname, url, body, user) {
+function handleAdminPost(req, res, pathname, url, body, user, files = []) {
   let m;
+
+  if (pathname === '/admin/messages') {
+    const audience = body.audience === 'one' ? 'one' : 'course';
+    const subject = str(body.subject, 200);
+    const text = str(body.text, 8000);
+    const courseId = int(body.course_id, 0);
+    const studentId = int(body.student_id, 0);
+    if (subject.length < 2 || text.length < 2) {
+      return redirectMsg(res, '/admin/messages', 'err', 'اكتب عنوان الرسالة ونصها.');
+    }
+    let targets = [];
+    if (audience === 'one') {
+      const student = db.prepare("SELECT id FROM users WHERE id = ? AND role = 'student'").get(studentId);
+      if (!student) return redirectMsg(res, '/admin/messages', 'err', 'اختر الطالب من القائمة.');
+      targets = [student.id];
+    } else {
+      const course = getCourse(courseId);
+      if (!course) return redirectMsg(res, '/admin/messages', 'err', 'اختر الكورس.');
+      targets = db
+        .prepare("SELECT user_id AS id FROM enrollments WHERE course_id = ? AND status = 'active'")
+        .all(courseId)
+        .map((r) => r.id);
+      if (!targets.length) return redirectMsg(res, '/admin/messages', 'err', 'مفيش طلاب مفعّلين في الكورس ده.');
+    }
+    const info = db
+      .prepare(
+        `INSERT INTO messages (course_id, user_id, audience, subject, body, recipients, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        audience === 'course' ? courseId : null,
+        audience === 'one' ? targets[0] : null,
+        audience,
+        subject,
+        text,
+        targets.length,
+        user.id
+      );
+    const messageId = Number(info.lastInsertRowid);
+    const addRecipient = db.prepare('INSERT INTO message_recipients (message_id, user_id) VALUES (?, ?)');
+    for (const target of targets) addRecipient.run(messageId, target);
+    let saved = 0;
+    for (const file of files) {
+      if (!file.data || !file.data.length || file.data.length > 4 * 1024 * 1024) continue;
+      db.prepare(
+        'INSERT INTO message_files (message_id, filename, mime_type, byte_size, data) VALUES (?, ?, ?, ?, ?)'
+      ).run(
+        messageId,
+        str(file.filename, 160) || 'file',
+        str(file.mime, 100) || 'application/octet-stream',
+        file.data.length,
+        file.data.toString('base64')
+      );
+      saved += 1;
+    }
+    log(user.id, 'message_send', `${messageId} -> ${targets.length}${saved ? ` +${saved} files` : ''}`);
+    return redirectMsg(
+      res,
+      '/admin/messages',
+      'ok',
+      `تم إرسال الرسالة لـ ${targets.length} طالب${saved ? ` ومعاها ${saved} مرفق` : ''} ✅`
+    );
+  }
 
   if ((m = pathname.match(/^\/admin\/payments\/(\d+)\/(approve|reject)$/))) {
     const payment = db.prepare('SELECT * FROM payments WHERE id = ?').get(Number(m[1]));
