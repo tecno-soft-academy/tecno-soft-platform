@@ -28,3 +28,13 @@
 - مجاني Render بيصحّي في ~دقيقة بعد فترة خمول. لو الأكاديمية بدأت تستقبل طلاب بجد،
   خطة Starter بـ 7 دولار شهريًا بتشيل المشكلة دي.
 - ربط الدومين: Render → Settings → Custom Domain، وبعدها ضيف الـ DNS records عند مزود الدومين.
+
+## اختبار نسخة Postgres محليًا (من غير تنصيب Postgres)
+
+```bash
+node pgserve.js &                                   # PGlite على 127.0.0.1:55432
+DATABASE_URL=postgres://postgres@127.0.0.1:55432/postgres node server-pg.js
+```
+
+`pgtest.js` بيتأكد من الجداول والاستعلامات، و`pgserve.js` بيشغّل Postgres حقيقي
+على نفس السلك اللي `pg` بيكلمه، فالنسخة الإنتاجية بتتختبر بنفس الكود.
