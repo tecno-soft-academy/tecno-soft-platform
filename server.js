@@ -586,6 +586,7 @@ async function handleGet(req, res, pathname, url) {
       db.prepare(
         "UPDATE message_recipients SET read_at = datetime('now') WHERE message_id = ? AND user_id = ? AND read_at IS NULL"
       ).run(msg.id, u.id);
+      u.unreadCount = Math.max(0, (u.unreadCount || 0) - 1);
     }
     const files = db
       .prepare('SELECT id, filename, mime_type, byte_size FROM message_files WHERE message_id = ? ORDER BY id')
