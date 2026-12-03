@@ -1,164 +1,183 @@
 'use strict';
 
+/*
+ * One data layer, two engines.
+ *
+ * - DATABASE_URL set  -> Postgres (Supabase in production, PGlite in local tests)
+ * - DATABASE_URL unset -> local SQLite file (developer convenience)
+ *
+ * The app writes SQLite-style SQL with `?` placeholders; this module rewrites
+ * them to `$1..$n` for Postgres. Every query call returns a Promise, so the
+ * server code is async throughout.
+ */
+
 const path = require('path');
 const fs = require('fs');
-const { DatabaseSync } = require('node:sqlite');
-
-const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
-fs.mkdirSync(DATA_DIR, { recursive: true });
-
-const db = new DatabaseSync(path.join(DATA_DIR, 'tecno.db'));
-db.exec('PRAGMA journal_mode = WAL;');
-db.exec('PRAGMA foreign_keys = ON;');
-
-db.exec(`
-CREATE TABLE IF NOT EXISTS settings (
-  key TEXT PRIMARY KEY,
-  value TEXT NOT NULL DEFAULT ''
-);
-
-CREATE TABLE IF NOT EXISTS users (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  name TEXT NOT NULL,
-  email TEXT NOT NULL UNIQUE,
-  phone TEXT NOT NULL DEFAULT '',
-  password_hash TEXT NOT NULL,
-  role TEXT NOT NULL DEFAULT 'student',
-  active INTEGER NOT NULL DEFAULT 1,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
-CREATE TABLE IF NOT EXISTS courses (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  title TEXT NOT NULL,
-  slug TEXT NOT NULL UNIQUE,
-  summary TEXT NOT NULL DEFAULT '',
-  description TEXT NOT NULL DEFAULT '',
-  price INTEGER NOT NULL DEFAULT 0,
-  old_price INTEGER NOT NULL DEFAULT 0,
-  cover_emoji TEXT NOT NULL DEFAULT '🎓',
-  cover_color TEXT NOT NULL DEFAULT 'blue',
-  level TEXT NOT NULL DEFAULT 'مبتدئ',
-  duration_hours TEXT NOT NULL DEFAULT '',
-  published INTEGER NOT NULL DEFAULT 1,
-  sort_order INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
-CREATE TABLE IF NOT EXISTS lessons (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
-  title TEXT NOT NULL,
-  description TEXT NOT NULL DEFAULT '',
-  video_url TEXT NOT NULL DEFAULT '',
-  duration_min INTEGER NOT NULL DEFAULT 0,
-  sort_order INTEGER NOT NULL DEFAULT 0,
-  is_free INTEGER NOT NULL DEFAULT 0
-);
-
-CREATE TABLE IF NOT EXISTS enrollments (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
-  status TEXT NOT NULL DEFAULT 'pending',
-  source TEXT NOT NULL DEFAULT 'payment',
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-  UNIQUE (user_id, course_id)
-);
-
-CREATE TABLE IF NOT EXISTS payments (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
-  method TEXT NOT NULL DEFAULT 'instapay',
-  amount INTEGER NOT NULL DEFAULT 0,
-  reference TEXT NOT NULL DEFAULT '',
-  sender_phone TEXT NOT NULL DEFAULT '',
-  note TEXT NOT NULL DEFAULT '',
-  status TEXT NOT NULL DEFAULT 'pending',
-  admin_note TEXT NOT NULL DEFAULT '',
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  reviewed_at TEXT
-);
-
-CREATE TABLE IF NOT EXISTS sessions (
-  id TEXT PRIMARY KEY,
-  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  csrf TEXT NOT NULL,
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  expires_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS lesson_progress (
-  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  lesson_id INTEGER NOT NULL REFERENCES lessons(id) ON DELETE CASCADE,
-  completed_at TEXT NOT NULL DEFAULT (datetime('now')),
-  PRIMARY KEY (user_id, lesson_id)
-);
-
-CREATE TABLE IF NOT EXISTS logs (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  actor_id INTEGER,
-  action TEXT NOT NULL,
-  detail TEXT NOT NULL DEFAULT '',
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
-CREATE TABLE IF NOT EXISTS messages (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  course_id INTEGER,
-  user_id INTEGER,
-  audience TEXT NOT NULL DEFAULT 'course',
-  subject TEXT NOT NULL,
-  body TEXT NOT NULL DEFAULT '',
-  recipients INTEGER NOT NULL DEFAULT 0,
-  created_by INTEGER,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
-CREATE TABLE IF NOT EXISTS message_recipients (
-  message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
-  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  read_at TEXT,
-  PRIMARY KEY (message_id, user_id)
-);
-
-CREATE TABLE IF NOT EXISTS message_files (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
-  filename TEXT NOT NULL,
-  mime_type TEXT NOT NULL DEFAULT 'application/octet-stream',
-  byte_size INTEGER NOT NULL DEFAULT 0,
-  data TEXT NOT NULL DEFAULT ''
-);
-
-CREATE INDEX IF NOT EXISTS idx_lessons_course ON lessons(course_id, sort_order);
-CREATE INDEX IF NOT EXISTS idx_msg_recip_user ON message_recipients(user_id, read_at);
-CREATE INDEX IF NOT EXISTS idx_msg_files ON message_files(message_id);
-CREATE INDEX IF NOT EXISTS idx_enroll_user ON enrollments(user_id);
-CREATE INDEX IF NOT EXISTS idx_enroll_course ON enrollments(course_id);
-CREATE INDEX IF NOT EXISTS idx_pay_status ON payments(status, created_at);
-CREATE INDEX IF NOT EXISTS idx_sessions_exp ON sessions(expires_at);
-`);
-
 const { DEFAULT_SETTINGS } = require('./content');
 
+const usePg = Boolean(process.env.DATABASE_URL);
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+
+let sqliteDb = null;
+let pool = null;
+let cache = { ...DEFAULT_SETTINGS };
+let cacheLoaded = false;
+
+/* ------------------------------- Postgres ---------------------------------- */
+
+function getPool() {
+  if (!pool) {
+    const { Pool, types } = require('pg');
+    // COUNT(*) and SUM() come back as strings by default; the app does maths on them.
+    types.setTypeParser(20, (v) => parseInt(v, 10)); // int8
+    types.setTypeParser(1700, (v) => parseFloat(v)); // numeric
+    const isSupabase = /supabase\.co|supabase\.com/.test(process.env.DATABASE_URL);
+    pool = new Pool({
+      connectionString: process.env.DATABASE_URL,
+      max: Number(process.env.PG_POOL_MAX || 4),
+      idleTimeoutMillis: 10_000,
+      connectionTimeoutMillis: 10_000,
+      ssl: isSupabase || process.env.PG_SSL === '1' ? { rejectUnauthorized: false } : undefined
+    });
+    pool.on('error', (err) => console.error('PG pool error', err.message));
+  }
+  return pool;
+}
+
+function toPg(sql) {
+  let i = 0;
+  return sql.replace(/\?/g, () => `$${++i}`);
+}
+
+function normalize(sql) {
+  return String(sql)
+    .replace(/datetime\('now'\)/gi, 'now()')
+    .trim()
+    .replace(/;$/, '');
+}
+
+async function pgGet(sql, params) {
+  const res = await getPool().query(toPg(normalize(sql)), params);
+  return res.rows[0] || null;
+}
+
+async function pgAll(sql, params) {
+  const res = await getPool().query(toPg(normalize(sql)), params);
+  return res.rows;
+}
+
+async function pgRun(sql, params) {
+  const text = normalize(sql);
+  const isInsert = /^insert\s/i.test(text);
+  const table = (text.match(/^insert\s+into\s+"?([a-z_]+)"?/i) || [])[1] || '';
+  const NO_ID_TABLES = ['settings', 'message_recipients', 'lesson_progress'];
+  const wantsId = isInsert && !/returning\s/i.test(text) && !NO_ID_TABLES.includes(table.toLowerCase());
+  if (wantsId) {
+    try {
+      const res = await getPool().query(toPg(text) + ' RETURNING id', params);
+      return { changes: res.rowCount, lastInsertRowid: res.rows[0] ? res.rows[0].id : undefined };
+    } catch (err) {
+      // Tables keyed by a composite primary key have no id column to return.
+      if (err && err.code === '42703') {
+        const res = await getPool().query(toPg(text), params);
+        return { changes: res.rowCount, lastInsertRowid: undefined };
+      }
+      throw err;
+    }
+  }
+  const res = await getPool().query(toPg(text), params);
+  return { changes: res.rowCount, lastInsertRowid: res.rows[0] ? res.rows[0].id : undefined };
+}
+
+/* -------------------------------- SQLite ----------------------------------- */
+
+function getSqlite() {
+  if (!sqliteDb) {
+    const { DatabaseSync } = require('node:sqlite');
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    sqliteDb = new DatabaseSync(path.join(DATA_DIR, 'tecno.db'));
+    sqliteDb.exec('PRAGMA journal_mode = WAL;');
+    sqliteDb.exec('PRAGMA foreign_keys = ON;');
+    sqliteDb.exec(require('./sqlite-schema'));
+  }
+  return sqliteDb;
+}
+
+/* ------------------------------ public API --------------------------------- */
+
+const db = {
+  prepare(sql) {
+    return {
+      async get(...params) {
+        if (usePg) return pgGet(sql, params);
+        return getSqlite().prepare(sql).get(...params) || null;
+      },
+      async all(...params) {
+        if (usePg) return pgAll(sql, params);
+        return getSqlite().prepare(sql).all(...params);
+      },
+      async run(...params) {
+        if (usePg) return pgRun(sql, params);
+        const info = getSqlite().prepare(sql).run(...params);
+        return { changes: info.changes, lastInsertRowid: info.lastInsertRowid };
+      }
+    };
+  },
+  async exec(sql) {
+    if (usePg) {
+      await getPool().query(sql);
+      return;
+    }
+    getSqlite().exec(sql);
+  }
+};
+
+/* Settings are read all over the render layer, so they live in memory and are
+   refreshed once per cold start; writes update the cache immediately. */
 function getSettings() {
-  const rows = db.prepare('SELECT key, value FROM settings').all();
-  const out = { ...DEFAULT_SETTINGS };
-  for (const r of rows) out[r.key] = r.value;
-  return out;
+  return cache;
+}
+
+async function loadSettings() {
+  const rows = usePg
+    ? await pgAll('SELECT key, value FROM settings', [])
+    : getSqlite().prepare('SELECT key, value FROM settings').all();
+  const next = { ...DEFAULT_SETTINGS };
+  for (const r of rows) next[r.key] = r.value;
+  cache = next;
+  cacheLoaded = true;
+  return cache;
 }
 
 function setSetting(key, value) {
-  db.prepare(
-    'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
-  ).run(key, String(value ?? ''));
+  const v = String(value ?? '');
+  cache[key] = v;
+  const p = usePg
+    ? pgRun('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', [key, v])
+    : Promise.resolve(
+        getSqlite()
+          .prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+          .run(key, v)
+      );
+  return p.catch((err) => console.error('setSetting failed', key, err.message));
 }
 
 function log(actorId, action, detail = '') {
-  db.prepare('INSERT INTO logs (actor_id, action, detail) VALUES (?, ?, ?)').run(actorId, action, detail);
+  const sql = 'INSERT INTO logs (actor_id, action, detail) VALUES (?, ?, ?)';
+  const p = usePg
+    ? pgRun(sql, [actorId, action, detail])
+    : Promise.resolve(getSqlite().prepare(sql).run(actorId, action, detail));
+  return p.catch((err) => console.error('log failed', err.message));
 }
 
-module.exports = { db, DATA_DIR, getSettings, setSetting, DEFAULT_SETTINGS, log };
+async function init() {
+  if (usePg) {
+    const schema = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8');
+    await getPool().query(schema);
+  } else {
+    getSqlite();
+  }
+  await loadSettings();
+}
+
+module.exports = { db, DATA_DIR, getSettings, loadSettings, setSetting, DEFAULT_SETTINGS, log, init, usePg, isCacheLoaded: () => cacheLoaded };

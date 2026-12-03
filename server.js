@@ -7,7 +7,7 @@ const crypto = require('crypto');
 const { URL } = require('url');
 const { Readable } = require('stream');
 
-const { db, getSettings, setSetting, log, DEFAULT_SETTINGS } = require('./db');
+const { db, getSettings, setSetting, log, DEFAULT_SETTINGS, init: initDb } = require('./db');
 const video = require('./video');
 const auth = require('./auth');
 const { seed } = require('./seed');
@@ -19,8 +19,6 @@ const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const secureCookies = process.env.NODE_ENV === 'production' || process.env.SECURE_COOKIES === '1';
 
-seed();
-auth.cleanupSessions();
 
 /* ---------------------------------- helpers --------------------------------- */
 
@@ -157,10 +155,10 @@ function slugify(value) {
   return base || `course-${Date.now().toString(36)}`;
 }
 
-function uniqueSlug(base) {
+async function uniqueSlug(base) {
   let slug = base;
   let i = 2;
-  while (db.prepare('SELECT 1 FROM courses WHERE slug = ?').get(slug)) {
+  while (await db.prepare('SELECT 1 FROM courses WHERE slug = ?').get(slug)) {
     slug = `${base}-${i++}`;
   }
   return slug;
@@ -208,9 +206,8 @@ function clientIp(req) {
 
 /* ----------------------------------- data ----------------------------------- */
 
-const courseStats = () =>
-  db
-    .prepare(
+const courseStats = async () =>
+  await db.prepare(
       `SELECT c.*,
         (SELECT COUNT(*) FROM lessons l WHERE l.course_id = c.id) AS lesson_count,
         (SELECT COUNT(*) FROM enrollments e WHERE e.course_id = c.id AND e.status = 'active') AS student_count
@@ -218,44 +215,41 @@ const courseStats = () =>
     )
     .all();
 
-function getCourse(id) {
-  return db
-    .prepare(
+async function getCourse(id) {
+  return await db.prepare(
       `SELECT c.*, (SELECT COUNT(*) FROM lessons l WHERE l.course_id = c.id) AS lesson_count
        FROM courses c WHERE c.id = ?`
     )
     .get(id);
 }
 
-function getLessons(courseId) {
-  return db.prepare('SELECT * FROM lessons WHERE course_id = ? ORDER BY sort_order, id').all(courseId);
+async function getLessons(courseId) {
+  return await db.prepare('SELECT * FROM lessons WHERE course_id = ? ORDER BY sort_order, id').all(courseId);
 }
 
-function getEnrollment(userId, courseId) {
-  return db.prepare('SELECT * FROM enrollments WHERE user_id = ? AND course_id = ?').get(userId, courseId);
+async function getEnrollment(userId, courseId) {
+  return await db.prepare('SELECT * FROM enrollments WHERE user_id = ? AND course_id = ?').get(userId, courseId);
 }
 
-function pendingCount() {
-  return db.prepare("SELECT COUNT(*) AS c FROM payments WHERE status = 'pending'").get().c;
+async function pendingCount() {
+  return (await db.prepare("SELECT COUNT(*) AS c FROM payments WHERE status = 'pending'").get()).c;
 }
 
-function unreadCount(userId) {
-  return db
-    .prepare('SELECT COUNT(*) AS c FROM message_recipients WHERE user_id = ? AND read_at IS NULL')
-    .get(userId).c;
+async function unreadCount(userId) {
+  return (await db.prepare('SELECT COUNT(*) AS c FROM message_recipients WHERE user_id = ? AND read_at IS NULL').get(userId)).c;
 }
 
-function withSession(req) {
-  const session = auth.getSession(req);
+async function withSession(req) {
+  const session = await auth.getSession(req);
   if (!session) return null;
   const user = { ...session.user, csrf: session.csrf };
-  if (user.role === 'admin') user.pendingCount = pendingCount();
-  else user.unreadCount = unreadCount(user.id);
+  if (user.role === 'admin') user.pendingCount = await pendingCount();
+  else user.unreadCount = await unreadCount(user.id);
   return user;
 }
 
-function requireLogin(req, res) {
-  const user = withSession(req);
+async function requireLogin(req, res) {
+  const user = await withSession(req);
   if (!user) {
     redirectMsg(res, '/login', 'err', 'سجّل الدخول الأول عشان تكمل.');
     return null;
@@ -263,8 +257,8 @@ function requireLogin(req, res) {
   return user;
 }
 
-function requireAdmin(req, res) {
-  const user = withSession(req);
+async function requireAdmin(req, res) {
+  const user = await withSession(req);
   if (!user) {
     redirectMsg(res, '/login', 'err', 'سجّل الدخول الأول.');
     return null;
@@ -317,7 +311,7 @@ async function streamVideo(req, res, lesson) {
 
 /* ---------------------------------- routing --------------------------------- */
 
-const server = http.createServer(async (req, res) => {
+async function route(req, res) {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const pathname = decodeURIComponent(url.pathname);
   const method = req.method || 'GET';
@@ -346,7 +340,7 @@ const server = http.createServer(async (req, res) => {
       } else {
         body = await readBody(req);
       }
-      const session = auth.getSession(req);
+      const session = await auth.getSession(req);
       if (!checkCsrf(req, body, session)) {
         return send(res, 403, page403(), { 'Content-Type': 'text/html; charset=utf-8' });
       }
@@ -358,7 +352,7 @@ const server = http.createServer(async (req, res) => {
     console.error('ERROR', err);
     if (!res.headersSent) send(res, 500, page500());
   }
-});
+}
 
 function serveStatic(pathname, res) {
   const rel = pathname.replace('/public/', '');
@@ -391,29 +385,27 @@ function page500() {
 
 async function handleGet(req, res, pathname, url) {
   const settings = getSettings();
-  const user = withSession(req);
+  const user = await withSession(req);
   const q = url.searchParams.get('q') || '';
   let m;
 
   if (pathname === '/') {
-    const courses = db
-      .prepare(
+    const courses = await db.prepare(
         `SELECT c.*, (SELECT COUNT(*) FROM lessons l WHERE l.course_id = c.id) AS lesson_count
          FROM courses c WHERE c.published = 1 ORDER BY c.sort_order, c.id LIMIT 3`
       )
       .all();
     const stats = {
-      students: db.prepare("SELECT COUNT(*) AS c FROM users WHERE role = 'student'").get().c,
-      courses: db.prepare('SELECT COUNT(*) AS c FROM courses WHERE published = 1').get().c,
-      lessons: db.prepare('SELECT COUNT(*) AS c FROM lessons').get().c
+      students: (await db.prepare("SELECT COUNT(*) AS c FROM users WHERE role = 'student'").get()).c,
+      courses: (await db.prepare('SELECT COUNT(*) AS c FROM courses WHERE published = 1').get()).c,
+      lessons: (await db.prepare('SELECT COUNT(*) AS c FROM lessons').get()).c
     };
     return send(res, 200, pub.homePage({ settings, courses, stats, user, req }));
   }
 
   if (pathname === '/courses') {
     const like = `%${q}%`;
-    const courses = db
-      .prepare(
+    const courses = await db.prepare(
         `SELECT c.*, (SELECT COUNT(*) FROM lessons l WHERE l.course_id = c.id) AS lesson_count
          FROM courses c WHERE c.published = 1 AND (? = '' OR c.title LIKE ? OR c.summary LIKE ?)
          ORDER BY c.sort_order, c.id`
@@ -423,24 +415,23 @@ async function handleGet(req, res, pathname, url) {
   }
 
   if ((m = pathname.match(/^\/courses\/(\d+)$/))) {
-    const course = getCourse(Number(m[1]));
+    const course = await getCourse(Number(m[1]));
     if (!course || (!course.published && (!user || user.role !== 'admin'))) {
       return send(res, 404, pub.notFoundPage({ settings, user }));
     }
-    const lessons = getLessons(course.id);
-    const enrollment = user ? getEnrollment(user.id, course.id) : null;
+    const lessons = await getLessons(course.id);
+    const enrollment = user ? await getEnrollment(user.id, course.id) : null;
     const payment = user
-      ? db
-          .prepare('SELECT * FROM payments WHERE user_id = ? AND course_id = ? ORDER BY id DESC LIMIT 1')
+      ? await db.prepare('SELECT * FROM payments WHERE user_id = ? AND course_id = ? ORDER BY id DESC LIMIT 1')
           .get(user.id, course.id)
       : null;
     return send(res, 200, pub.coursePage({ settings, course, lessons, user, enrollment, payment, req }));
   }
 
   if ((m = pathname.match(/^\/preview\/(\d+)$/))) {
-    const lesson = db.prepare('SELECT * FROM lessons WHERE id = ?').get(Number(m[1]));
+    const lesson = await db.prepare('SELECT * FROM lessons WHERE id = ?').get(Number(m[1]));
     if (!lesson || !lesson.is_free) return send(res, 404, pub.notFoundPage({ settings, user }));
-    const course = getCourse(lesson.course_id);
+    const course = await getCourse(lesson.course_id);
     return send(res, 200, pub.previewPage({ settings, lesson, course, user }));
   }
 
@@ -452,10 +443,9 @@ async function handleGet(req, res, pathname, url) {
   }
 
   if (pathname === '/dashboard') {
-    const u = requireLogin(req, res);
+    const u = await requireLogin(req, res);
     if (!u) return;
-    const courses = db
-      .prepare(
+    const courses = await db.prepare(
         `SELECT c.*, e.status,
           (SELECT COUNT(*) FROM lessons l WHERE l.course_id = c.id) AS total,
           (SELECT COUNT(*) FROM lesson_progress p JOIN lessons l2 ON l2.id = p.lesson_id WHERE l2.course_id = c.id AND p.user_id = ?) AS done
@@ -465,42 +455,41 @@ async function handleGet(req, res, pathname, url) {
       .all(u.id, u.id);
     const stats = {
       courses: courses.length,
-      lessons: db.prepare('SELECT COUNT(*) AS c FROM lesson_progress WHERE user_id = ?').get(u.id).c,
+      lessons: (await db.prepare('SELECT COUNT(*) AS c FROM lesson_progress WHERE user_id = ?').get(u.id)).c,
       certificates: courses.filter((c) => c.total > 0 && c.done >= c.total).length
     };
-    const payments = db
-      .prepare('SELECT * FROM payments WHERE user_id = ? ORDER BY id DESC LIMIT 10')
+    const payments = await db.prepare('SELECT * FROM payments WHERE user_id = ? ORDER BY id DESC LIMIT 10')
       .all(u.id);
     return send(res, 200, pub.dashboardPage({ settings, user: u, req, courses, stats, payments }));
   }
 
   if ((m = pathname.match(/^\/learn\/(\d+)$/))) {
-    const u = requireLogin(req, res);
+    const u = await requireLogin(req, res);
     if (!u) return;
-    const course = getCourse(Number(m[1]));
+    const course = await getCourse(Number(m[1]));
     if (!course) return send(res, 404, pub.notFoundPage({ settings, user: u }));
-    const enr = getEnrollment(u.id, course.id);
+    const enr = await getEnrollment(u.id, course.id);
     if (!enr || enr.status !== 'active') {
       return redirectMsg(res, `/courses/${course.id}`, 'err', 'الكورس ده لسه مقفول. اشترك الأول.');
     }
-    const lessons = getLessons(course.id);
+    const lessons = await getLessons(course.id);
     if (!lessons.length) return redirectMsg(res, `/courses/${course.id}`, 'err', 'مفيش دروس في الكورس لسه.');
     return redirect(res, `/learn/${course.id}/${lessons[0].id}`);
   }
 
   if ((m = pathname.match(/^\/learn\/(\d+)\/(\d+)$/))) {
-    const u = requireLogin(req, res);
+    const u = await requireLogin(req, res);
     if (!u) return;
-    const course = getCourse(Number(m[1]));
-    const lesson = db.prepare('SELECT * FROM lessons WHERE id = ? AND course_id = ?').get(Number(m[2]), Number(m[1]));
+    const course = await getCourse(Number(m[1]));
+    const lesson = await db.prepare('SELECT * FROM lessons WHERE id = ? AND course_id = ?').get(Number(m[2]), Number(m[1]));
     if (!course || !lesson) return send(res, 404, pub.notFoundPage({ settings, user: u }));
-    const enr = getEnrollment(u.id, course.id);
+    const enr = await getEnrollment(u.id, course.id);
     if (!enr || enr.status !== 'active') {
       return redirectMsg(res, `/courses/${course.id}`, 'err', 'الكورس ده لسه مقفول. اشترك الأول.');
     }
-    const lessons = getLessons(course.id);
+    const lessons = await getLessons(course.id);
     const completedIds = new Set(
-      db.prepare('SELECT lesson_id FROM lesson_progress WHERE user_id = ?').all(u.id).map((r) => r.lesson_id)
+      (await db.prepare('SELECT lesson_id FROM lesson_progress WHERE user_id = ?').all(u.id)).map((r) => r.lesson_id)
     );
     return send(
       res,
@@ -510,14 +499,14 @@ async function handleGet(req, res, pathname, url) {
   }
 
   if ((m = pathname.match(/^\/stream\/(\d+)$/))) {
-    const session = auth.getSession(req);
+    const session = await auth.getSession(req);
     if (!session) return send(res, 403, 'Forbidden', { 'Content-Type': 'text/plain' });
-    const lesson = db.prepare('SELECT * FROM lessons WHERE id = ?').get(Number(m[1]));
+    const lesson = await db.prepare('SELECT * FROM lessons WHERE id = ?').get(Number(m[1]));
     if (!lesson) return send(res, 404, 'Not found', { 'Content-Type': 'text/plain' });
     if (!video.verify(session.user.id, lesson.id, url.searchParams.get('e'), url.searchParams.get('t'))) {
       return send(res, 403, 'Link expired', { 'Content-Type': 'text/plain' });
     }
-    const enr = getEnrollment(session.user.id, lesson.course_id);
+    const enr = await getEnrollment(session.user.id, lesson.course_id);
     if (!enr || enr.status !== 'active') {
       return send(res, 403, 'Forbidden', { 'Content-Type': 'text/plain' });
     }
@@ -525,28 +514,26 @@ async function handleGet(req, res, pathname, url) {
   }
 
   if ((m = pathname.match(/^\/pay\/(\d+)$/))) {
-    const u = requireLogin(req, res);
+    const u = await requireLogin(req, res);
     if (!u) return;
-    const course = getCourse(Number(m[1]));
+    const course = await getCourse(Number(m[1]));
     if (!course) return send(res, 404, pub.notFoundPage({ settings, user: u }));
-    const enr = getEnrollment(u.id, course.id);
+    const enr = await getEnrollment(u.id, course.id);
     if (enr && enr.status === 'active') return redirectMsg(res, `/learn/${course.id}`, 'ok', 'الكورس مفتوح على حسابك بالفعل.');
-    const payments = db
-      .prepare('SELECT * FROM payments WHERE user_id = ? AND course_id = ? ORDER BY id DESC')
+    const payments = await db.prepare('SELECT * FROM payments WHERE user_id = ? AND course_id = ? ORDER BY id DESC')
       .all(u.id, course.id);
     return send(res, 200, pub.payPage({ settings, user: u, course, enrollment: enr, payments, req, selected: url.searchParams.get('method') }));
   }
 
   if (pathname === '/account') {
-    const u = requireLogin(req, res);
+    const u = await requireLogin(req, res);
     if (!u) return;
-    const profile = db.prepare('SELECT * FROM users WHERE id = ?').get(u.id);
+    const profile = await db.prepare('SELECT * FROM users WHERE id = ?').get(u.id);
     const stats = {
-      courses: db.prepare("SELECT COUNT(*) AS c FROM enrollments WHERE user_id = ? AND status = 'active'").get(u.id).c,
-      lessons: db.prepare('SELECT COUNT(*) AS c FROM lesson_progress WHERE user_id = ?').get(u.id).c
+      courses: (await db.prepare("SELECT COUNT(*) AS c FROM enrollments WHERE user_id = ? AND status = 'active'").get(u.id)).c,
+      lessons: (await db.prepare('SELECT COUNT(*) AS c FROM lesson_progress WHERE user_id = ?').get(u.id)).c
     };
-    const payments = db
-      .prepare(
+    const payments = await db.prepare(
         `SELECT p.*, c.title AS course_title FROM payments p JOIN courses c ON c.id = p.course_id
          WHERE p.user_id = ? ORDER BY p.id DESC LIMIT 20`
       )
@@ -555,10 +542,9 @@ async function handleGet(req, res, pathname, url) {
   }
 
   if (pathname === '/inbox') {
-    const u = requireLogin(req, res);
+    const u = await requireLogin(req, res);
     if (!u) return;
-    const rows = db
-      .prepare(
+    const rows = await db.prepare(
         `SELECT m.id, m.subject, m.body, m.created_at, mr.read_at, c.title AS course_title,
            (SELECT COUNT(*) FROM message_files f WHERE f.message_id = m.id) AS file_count
          FROM message_recipients mr JOIN messages m ON m.id = mr.message_id
@@ -571,10 +557,9 @@ async function handleGet(req, res, pathname, url) {
   }
 
   if ((m = pathname.match(/^\/inbox\/(\d+)$/))) {
-    const u = requireLogin(req, res);
+    const u = await requireLogin(req, res);
     if (!u) return;
-    const msg = db
-      .prepare(
+    const msg = await db.prepare(
         `SELECT m.*, c.title AS course_title, mr.read_at FROM messages m
          JOIN message_recipients mr ON mr.message_id = m.id AND mr.user_id = ?
          LEFT JOIN courses c ON c.id = m.course_id
@@ -583,22 +568,20 @@ async function handleGet(req, res, pathname, url) {
       .get(u.id, Number(m[1]));
     if (!msg) return send(res, 404, pub.notFoundPage({ settings, user: u }));
     if (!msg.read_at) {
-      db.prepare(
+      await db.prepare(
         "UPDATE message_recipients SET read_at = datetime('now') WHERE message_id = ? AND user_id = ? AND read_at IS NULL"
       ).run(msg.id, u.id);
       u.unreadCount = Math.max(0, (u.unreadCount || 0) - 1);
     }
-    const files = db
-      .prepare('SELECT id, filename, mime_type, byte_size FROM message_files WHERE message_id = ? ORDER BY id')
+    const files = await db.prepare('SELECT id, filename, mime_type, byte_size FROM message_files WHERE message_id = ? ORDER BY id')
       .all(msg.id);
     return send(res, 200, pub.messagePage({ settings, user: u, req, message: msg, files }));
   }
 
   if ((m = pathname.match(/^\/inbox\/file\/(\d+)$/))) {
-    const u = requireLogin(req, res);
+    const u = await requireLogin(req, res);
     if (!u) return;
-    const file = db
-      .prepare(
+    const file = await db.prepare(
         `SELECT f.* FROM message_files f JOIN message_recipients mr ON mr.message_id = f.message_id
          WHERE f.id = ? AND mr.user_id = ?`
       )
@@ -614,38 +597,35 @@ async function handleGet(req, res, pathname, url) {
   }
 
   if (pathname === '/admin' || pathname.startsWith('/admin/')) {
-    const u = requireAdmin(req, res);
+    const u = await requireAdmin(req, res);
     if (!u) return;
-    return handleAdminGet(req, res, pathname, url, settings, u);
+    return await handleAdminGet(req, res, pathname, url, settings, u);
   }
 
   return send(res, 404, pub.notFoundPage({ settings, user }));
 }
 
-function handleAdminGet(req, res, pathname, url, settings, user) {
+async function handleAdminGet(req, res, pathname, url, settings, user) {
   let m;
   if (pathname === '/admin') {
     const stats = {
-      students: db.prepare("SELECT COUNT(*) AS c FROM users WHERE role = 'student'").get().c,
-      activeEnrollments: db.prepare("SELECT COUNT(*) AS c FROM enrollments WHERE status = 'active'").get().c,
-      pendingPayments: db.prepare("SELECT COUNT(*) AS c FROM payments WHERE status = 'pending'").get().c,
-      revenue: db.prepare("SELECT COALESCE(SUM(amount),0) AS s FROM payments WHERE status = 'approved'").get().s
+      students: (await db.prepare("SELECT COUNT(*) AS c FROM users WHERE role = 'student'").get()).c,
+      activeEnrollments: (await db.prepare("SELECT COUNT(*) AS c FROM enrollments WHERE status = 'active'").get()).c,
+      pendingPayments: (await db.prepare("SELECT COUNT(*) AS c FROM payments WHERE status = 'pending'").get()).c,
+      revenue: (await db.prepare("SELECT COALESCE(SUM(amount),0) AS s FROM payments WHERE status = 'approved'").get()).s
     };
-    const pendingPayments = db
-      .prepare(
+    const pendingPayments = await db.prepare(
         `SELECT p.*, u.name AS student_name, u.email AS student_email, c.title AS course_title
          FROM payments p JOIN users u ON u.id = p.user_id JOIN courses c ON c.id = p.course_id
          WHERE p.status = 'pending' ORDER BY p.id ASC LIMIT 8`
       )
       .all();
-    const recentStudents = db
-      .prepare(
+    const recentStudents = await db.prepare(
         `SELECT u.*, (SELECT COUNT(*) FROM enrollments e WHERE e.user_id = u.id AND e.status = 'active') AS enrollments
          FROM users u WHERE u.role = 'student' ORDER BY u.id DESC LIMIT 6`
       )
       .all();
-    const topCourses = db
-      .prepare(
+    const topCourses = await db.prepare(
         `SELECT c.*,
           (SELECT COUNT(*) FROM lessons l WHERE l.course_id = c.id) AS lessons,
           (SELECT COUNT(*) FROM enrollments e WHERE e.course_id = c.id AND e.status = 'active') AS students
@@ -656,12 +636,10 @@ function handleAdminGet(req, res, pathname, url, settings, user) {
   }
 
   if (pathname === '/admin/messages') {
-    const students = db
-      .prepare("SELECT id, name, email FROM users WHERE role = 'student' ORDER BY name LIMIT 500")
+    const students = await db.prepare("SELECT id, name, email FROM users WHERE role = 'student' ORDER BY name LIMIT 500")
       .all();
-    const courses = db.prepare('SELECT id, title FROM courses ORDER BY sort_order, id').all();
-    const sent = db
-      .prepare(
+    const courses = await db.prepare('SELECT id, title FROM courses ORDER BY sort_order, id').all();
+    const sent = await db.prepare(
         `SELECT m.*, c.title AS course_title, u.name AS student_name,
            (SELECT COUNT(*) FROM message_recipients r WHERE r.message_id = m.id) AS recipient_count,
            (SELECT COUNT(*) FROM message_recipients r WHERE r.message_id = m.id AND r.read_at IS NOT NULL) AS read_count,
@@ -678,18 +656,17 @@ function handleAdminGet(req, res, pathname, url, settings, user) {
       ? url.searchParams.get('tab')
       : 'pending';
     const where = tab === 'all' ? '' : 'WHERE p.status = ?';
-    const rows = db
-      .prepare(
+    const rows = await db.prepare(
         `SELECT p.*, u.name AS student_name, u.email AS student_email, c.title AS course_title
          FROM payments p JOIN users u ON u.id = p.user_id JOIN courses c ON c.id = p.course_id
          ${where} ORDER BY p.id DESC LIMIT 300`
       )
       .all(...(tab === 'all' ? [] : [tab]));
     const counts = {
-      pending: db.prepare("SELECT COUNT(*) AS c FROM payments WHERE status = 'pending'").get().c,
-      approved: db.prepare("SELECT COUNT(*) AS c FROM payments WHERE status = 'approved'").get().c,
-      rejected: db.prepare("SELECT COUNT(*) AS c FROM payments WHERE status = 'rejected'").get().c,
-      all: db.prepare('SELECT COUNT(*) AS c FROM payments').get().c
+      pending: (await db.prepare("SELECT COUNT(*) AS c FROM payments WHERE status = 'pending'").get()).c,
+      approved: (await db.prepare("SELECT COUNT(*) AS c FROM payments WHERE status = 'approved'").get()).c,
+      rejected: (await db.prepare("SELECT COUNT(*) AS c FROM payments WHERE status = 'rejected'").get()).c,
+      all: (await db.prepare('SELECT COUNT(*) AS c FROM payments').get()).c
     };
     return send(res, 200, adm.adminPayments({ user, settings, req, rows, tab, counts }));
   }
@@ -697,8 +674,7 @@ function handleAdminGet(req, res, pathname, url, settings, user) {
   if (pathname === '/admin/students') {
     const q = url.searchParams.get('q') || '';
     const like = `%${q}%`;
-    const rows = db
-      .prepare(
+    const rows = await db.prepare(
         `SELECT u.*, (SELECT COUNT(*) FROM enrollments e WHERE e.user_id = u.id AND e.status = 'active') AS enrollments
          FROM users u WHERE u.role = 'student' AND (? = '' OR u.name LIKE ? OR u.email LIKE ? OR u.phone LIKE ?)
          ORDER BY u.id DESC LIMIT 300`
@@ -708,27 +684,24 @@ function handleAdminGet(req, res, pathname, url, settings, user) {
   }
 
   if ((m = pathname.match(/^\/admin\/students\/(\d+)$/))) {
-    const student = db.prepare("SELECT * FROM users WHERE id = ? AND role = 'student'").get(Number(m[1]));
+    const student = await db.prepare("SELECT * FROM users WHERE id = ? AND role = 'student'").get(Number(m[1]));
     if (!student) return send(res, 404, pub.notFoundPage({ settings, user }));
-    const enrollments = db
-      .prepare(
+    const enrollments = await db.prepare(
         `SELECT e.*, c.title AS course_title FROM enrollments e JOIN courses c ON c.id = e.course_id
          WHERE e.user_id = ? ORDER BY e.updated_at DESC`
       )
       .all(student.id);
-    const payments = db
-      .prepare(
+    const payments = await db.prepare(
         `SELECT p.*, c.title AS course_title FROM payments p JOIN courses c ON c.id = p.course_id
          WHERE p.user_id = ? ORDER BY p.id DESC`
       )
       .all(student.id);
-    const courses = db.prepare('SELECT id, title FROM courses ORDER BY sort_order, id').all();
+    const courses = await db.prepare('SELECT id, title FROM courses ORDER BY sort_order, id').all();
     return send(res, 200, adm.adminStudent({ user, settings, req, student, enrollments, payments, courses }));
   }
 
   if (pathname === '/admin/courses') {
-    const rows = db
-      .prepare(
+    const rows = await db.prepare(
         `SELECT c.*,
           (SELECT COUNT(*) FROM lessons l WHERE l.course_id = c.id) AS lessons,
           (SELECT COUNT(*) FROM enrollments e WHERE e.course_id = c.id AND e.status = 'active') AS students
@@ -758,9 +731,9 @@ function handleAdminGet(req, res, pathname, url, settings, user) {
   }
 
   if ((m = pathname.match(/^\/admin\/courses\/(\d+)$/))) {
-    const course = getCourse(Number(m[1]));
+    const course = await getCourse(Number(m[1]));
     if (!course) return send(res, 404, pub.notFoundPage({ settings, user }));
-    const lessons = getLessons(course.id);
+    const lessons = await getLessons(course.id);
     return send(res, 200, adm.adminCourseEdit({ user, settings, req, course, lessons, isNew: false }));
   }
 
@@ -785,14 +758,13 @@ async function handlePost(req, res, pathname, url, body, files = []) {
     if (name.length < 3) return redirectMsg(res, '/register', 'err', 'اكتب اسمك بالكامل.');
     if (!isEmail(email)) return redirectMsg(res, '/register', 'err', 'الإيميل مش صحيح.');
     if (password.length < 6) return redirectMsg(res, '/register', 'err', 'كلمة المرور 6 أحرف على الأقل.');
-    if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) {
+    if (await db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) {
       return redirectMsg(res, '/register', 'err', 'الإيميل ده مسجل بالفعل، جرّب تدخل.');
     }
-    const info = db
-      .prepare('INSERT INTO users (name, email, phone, password_hash) VALUES (?, ?, ?, ?)')
+    const info = await db.prepare('INSERT INTO users (name, email, phone, password_hash) VALUES (?, ?, ?, ?)')
       .run(name, email, phone, auth.hashPassword(password));
     const userId = Number(info.lastInsertRowid);
-    const session = auth.createSession(userId);
+    const session = await auth.createSession(userId);
     res.setHeader('Set-Cookie', auth.sessionCookie(session.id, secureCookies));
     log(userId, 'register', email);
     if (courseId) return redirectMsg(res, `/pay/${courseId}`, 'ok', 'تم إنشاء حسابك، كمّل الدفع.');
@@ -804,46 +776,46 @@ async function handlePost(req, res, pathname, url, body, files = []) {
     if (!loginAllowed(ip)) return redirectMsg(res, '/login', 'err', 'محاولات دخول كتير. استنى ربع ساعة وحاول تاني.');
     const email = str(body.email, 200).toLowerCase();
     const password = String(body.password || '');
-    const row = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+    const row = await db.prepare('SELECT * FROM users WHERE email = ?').get(email);
     if (!row || !auth.verifyPassword(password, row.password_hash)) {
       noteLoginFail(ip);
       return redirectMsg(res, '/login', 'err', 'الإيميل أو كلمة المرور مش صح.');
     }
     if (!row.active) return redirectMsg(res, '/login', 'err', 'الحساب ده موقوف. كلّم الإدارة.');
-    auth.destroySession(req);
-    const session = auth.createSession(row.id);
+    await auth.destroySession(req);
+    const session = await auth.createSession(row.id);
     res.setHeader('Set-Cookie', auth.sessionCookie(session.id, secureCookies));
     log(row.id, 'login', email);
     return redirect(res, row.role === 'admin' ? '/admin' : '/dashboard');
   }
 
   if (pathname === '/logout') {
-    auth.destroySession(req);
+    await auth.destroySession(req);
     res.setHeader('Set-Cookie', auth.clearCookie());
     return redirect(res, '/');
   }
 
   if ((m = pathname.match(/^\/learn\/(\d+)\/(\d+)\/complete$/))) {
-    const u = requireLogin(req, res);
+    const u = await requireLogin(req, res);
     if (!u) return;
     const courseId = Number(m[1]);
     const lessonId = Number(m[2]);
-    const enr = getEnrollment(u.id, courseId);
+    const enr = await getEnrollment(u.id, courseId);
     if (!enr || enr.status !== 'active') return redirectMsg(res, '/dashboard', 'err', 'مش مسموح.');
-    const lesson = db.prepare('SELECT * FROM lessons WHERE id = ? AND course_id = ?').get(lessonId, courseId);
+    const lesson = await db.prepare('SELECT * FROM lessons WHERE id = ? AND course_id = ?').get(lessonId, courseId);
     if (!lesson) return redirect(res, `/learn/${courseId}`);
-    const existing = db.prepare('SELECT 1 FROM lesson_progress WHERE user_id = ? AND lesson_id = ?').get(u.id, lessonId);
-    if (existing) db.prepare('DELETE FROM lesson_progress WHERE user_id = ? AND lesson_id = ?').run(u.id, lessonId);
-    else db.prepare('INSERT INTO lesson_progress (user_id, lesson_id) VALUES (?, ?)').run(u.id, lessonId);
-    const lessons = getLessons(courseId);
+    const existing = await db.prepare('SELECT 1 FROM lesson_progress WHERE user_id = ? AND lesson_id = ?').get(u.id, lessonId);
+    if (existing) await db.prepare('DELETE FROM lesson_progress WHERE user_id = ? AND lesson_id = ?').run(u.id, lessonId);
+    else await db.prepare('INSERT INTO lesson_progress (user_id, lesson_id) VALUES (?, ?)').run(u.id, lessonId);
+    const lessons = await getLessons(courseId);
     const next = lessons.find((l) => l.sort_order > lesson.sort_order) || lesson;
     return redirect(res, `/learn/${courseId}/${next.id}`);
   }
 
   if ((m = pathname.match(/^\/pay\/(\d+)$/))) {
-    const u = requireLogin(req, res);
+    const u = await requireLogin(req, res);
     if (!u) return;
-    const course = getCourse(Number(m[1]));
+    const course = await getCourse(Number(m[1]));
     if (!course) return redirect(res, '/courses');
     const method = ['instapay', 'vodafone'].includes(body.method) ? body.method : 'instapay';
     const amount = int(body.amount);
@@ -852,13 +824,13 @@ async function handlePost(req, res, pathname, url, body, files = []) {
     const note = str(body.note, 500);
     if (amount <= 0) return redirectMsg(res, `/pay/${course.id}`, 'err', 'اكتب المبلغ اللي حوّلته.');
     if (reference.length < 3) return redirectMsg(res, `/pay/${course.id}`, 'err', 'اكتب رقم العملية أو المرجع.');
-    const existing = getEnrollment(u.id, course.id);
+    const existing = await getEnrollment(u.id, course.id);
     if (existing && existing.status === 'active') return redirectMsg(res, `/learn/${course.id}`, 'ok', 'الكورس مفتوح بالفعل.');
-    db.prepare(
+    await db.prepare(
       `INSERT INTO payments (user_id, course_id, method, amount, reference, sender_phone, note)
        VALUES (?, ?, ?, ?, ?, ?, ?)`
     ).run(u.id, course.id, method, amount, reference, senderPhone, note);
-    db.prepare(
+    await db.prepare(
       `INSERT INTO enrollments (user_id, course_id, status, source) VALUES (?, ?, 'pending', 'payment')
        ON CONFLICT(user_id, course_id) DO UPDATE SET status = CASE WHEN enrollments.status = 'active' THEN 'active' ELSE 'pending' END, updated_at = datetime('now')`
     ).run(u.id, course.id);
@@ -867,38 +839,38 @@ async function handlePost(req, res, pathname, url, body, files = []) {
   }
 
   if (pathname === '/account') {
-    const u = requireLogin(req, res);
+    const u = await requireLogin(req, res);
     if (!u) return;
     const name = str(body.name, 120);
     const phone = str(body.phone, 40);
     if (name.length < 3) return redirectMsg(res, '/account', 'err', 'اكتب اسمك بالكامل.');
-    db.prepare('UPDATE users SET name = ?, phone = ? WHERE id = ?').run(name, phone, u.id);
+    await db.prepare('UPDATE users SET name = ?, phone = ? WHERE id = ?').run(name, phone, u.id);
     return redirectMsg(res, '/account', 'ok', 'تم حفظ بياناتك.');
   }
 
   if (pathname === '/account/password') {
-    const u = requireLogin(req, res);
+    const u = await requireLogin(req, res);
     if (!u) return;
-    const row = db.prepare('SELECT * FROM users WHERE id = ?').get(u.id);
+    const row = await db.prepare('SELECT * FROM users WHERE id = ?').get(u.id);
     if (!auth.verifyPassword(String(body.current || ''), row.password_hash)) {
       return redirectMsg(res, '/account', 'err', 'كلمة المرور الحالية مش صح.');
     }
     const next = String(body.next || '');
     if (next.length < 6) return redirectMsg(res, '/account', 'err', 'كلمة المرور الجديدة 6 أحرف على الأقل.');
-    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(auth.hashPassword(next), u.id);
+    await db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(auth.hashPassword(next), u.id);
     return redirectMsg(res, '/account', 'ok', 'تم تغيير كلمة المرور.');
   }
 
   if (pathname.startsWith('/admin')) {
-    const u = requireAdmin(req, res);
+    const u = await requireAdmin(req, res);
     if (!u) return;
-    return handleAdminPost(req, res, pathname, url, body, u, files);
+    return await handleAdminPost(req, res, pathname, url, body, u, files);
   }
 
   return redirect(res, '/');
 }
 
-function handleAdminPost(req, res, pathname, url, body, user, files = []) {
+async function handleAdminPost(req, res, pathname, url, body, user, files = []) {
   let m;
 
   if (pathname === '/admin/messages') {
@@ -912,20 +884,18 @@ function handleAdminPost(req, res, pathname, url, body, user, files = []) {
     }
     let targets = [];
     if (audience === 'one') {
-      const student = db.prepare("SELECT id FROM users WHERE id = ? AND role = 'student'").get(studentId);
+      const student = await db.prepare("SELECT id FROM users WHERE id = ? AND role = 'student'").get(studentId);
       if (!student) return redirectMsg(res, '/admin/messages', 'err', 'اختر الطالب من القائمة.');
       targets = [student.id];
     } else {
-      const course = getCourse(courseId);
+      const course = await getCourse(courseId);
       if (!course) return redirectMsg(res, '/admin/messages', 'err', 'اختر الكورس.');
-      targets = db
-        .prepare("SELECT user_id AS id FROM enrollments WHERE course_id = ? AND status = 'active'")
-        .all(courseId)
-        .map((r) => r.id);
+      targets = (await db.prepare("SELECT user_id AS id FROM enrollments WHERE course_id = ? AND status = 'active'").all(courseId)).map(
+        (r) => r.id
+      );
       if (!targets.length) return redirectMsg(res, '/admin/messages', 'err', 'مفيش طلاب مفعّلين في الكورس ده.');
     }
-    const info = db
-      .prepare(
+    const info = await db.prepare(
         `INSERT INTO messages (course_id, user_id, audience, subject, body, recipients, created_by)
          VALUES (?, ?, ?, ?, ?, ?, ?)`
       )
@@ -940,11 +910,11 @@ function handleAdminPost(req, res, pathname, url, body, user, files = []) {
       );
     const messageId = Number(info.lastInsertRowid);
     const addRecipient = db.prepare('INSERT INTO message_recipients (message_id, user_id) VALUES (?, ?)');
-    for (const target of targets) addRecipient.run(messageId, target);
+    for (const target of targets) await addRecipient.run(messageId, target);
     let saved = 0;
     for (const file of files) {
       if (!file.data || !file.data.length || file.data.length > 4 * 1024 * 1024) continue;
-      db.prepare(
+      await db.prepare(
         'INSERT INTO message_files (message_id, filename, mime_type, byte_size, data) VALUES (?, ?, ?, ?, ?)'
       ).run(
         messageId,
@@ -965,11 +935,11 @@ function handleAdminPost(req, res, pathname, url, body, user, files = []) {
   }
 
   if ((m = pathname.match(/^\/admin\/payments\/(\d+)\/(approve|reject)$/))) {
-    const payment = db.prepare('SELECT * FROM payments WHERE id = ?').get(Number(m[1]));
+    const payment = await db.prepare('SELECT * FROM payments WHERE id = ?').get(Number(m[1]));
     if (!payment) return redirectMsg(res, '/admin/payments', 'err', 'طلب الدفع غير موجود.');
     if (m[2] === 'approve') {
-      db.prepare("UPDATE payments SET status = 'approved', reviewed_at = datetime('now') WHERE id = ?").run(payment.id);
-      db.prepare(
+      await db.prepare("UPDATE payments SET status = 'approved', reviewed_at = datetime('now') WHERE id = ?").run(payment.id);
+      await db.prepare(
         `INSERT INTO enrollments (user_id, course_id, status, source) VALUES (?, ?, 'active', 'admin')
          ON CONFLICT(user_id, course_id) DO UPDATE SET status = 'active', updated_at = datetime('now')`
       ).run(payment.user_id, payment.course_id);
@@ -977,12 +947,11 @@ function handleAdminPost(req, res, pathname, url, body, user, files = []) {
       return redirectMsg(res, '/admin/payments', 'ok', 'تم تأكيد السداد وفتح الكورس للطالب ✅');
     }
     const note = str(body.note, 300) || 'لم يتم تأكيد التحويل';
-    db.prepare("UPDATE payments SET status = 'rejected', admin_note = ?, reviewed_at = datetime('now') WHERE id = ?").run(note, payment.id);
-    const otherApproved = db
-      .prepare("SELECT 1 FROM payments WHERE user_id = ? AND course_id = ? AND status = 'approved'")
+    await db.prepare("UPDATE payments SET status = 'rejected', admin_note = ?, reviewed_at = datetime('now') WHERE id = ?").run(note, payment.id);
+    const otherApproved = await db.prepare("SELECT 1 FROM payments WHERE user_id = ? AND course_id = ? AND status = 'approved'")
       .get(payment.user_id, payment.course_id);
     if (!otherApproved) {
-      db.prepare(
+      await db.prepare(
         "UPDATE enrollments SET status = 'rejected', updated_at = datetime('now') WHERE user_id = ? AND course_id = ? AND status = 'pending'"
       ).run(payment.user_id, payment.course_id);
     }
@@ -996,12 +965,11 @@ function handleAdminPost(req, res, pathname, url, body, user, files = []) {
     const phone = str(body.phone, 40);
     let password = str(body.password, 100);
     if (name.length < 3 || !isEmail(email)) return redirectMsg(res, '/admin/students', 'err', 'راجع الاسم والإيميل.');
-    if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) {
+    if (await db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) {
       return redirectMsg(res, '/admin/students', 'err', 'الإيميل مسجل بالفعل.');
     }
     if (password.length < 6) password = 'TS' + crypto.randomBytes(4).toString('hex');
-    const info = db
-      .prepare('INSERT INTO users (name, email, phone, password_hash) VALUES (?, ?, ?, ?)')
+    const info = await db.prepare('INSERT INTO users (name, email, phone, password_hash) VALUES (?, ?, ?, ?)')
       .run(name, email, phone, auth.hashPassword(password));
     log(user.id, 'student_create', email);
     return redirectMsg(res, `/admin/students/${info.lastInsertRowid}`, 'ok', `تم إنشاء الطالب. كلمة المرور: ${password}`);
@@ -1014,9 +982,9 @@ function handleAdminPost(req, res, pathname, url, body, user, files = []) {
     const phone = str(body.phone, 40);
     const active = body.active === '1' ? 1 : 0;
     if (name.length < 3 || !isEmail(email)) return redirectMsg(res, `/admin/students/${id}`, 'err', 'راجع الاسم والإيميل.');
-    const clash = db.prepare('SELECT id FROM users WHERE email = ? AND id != ?').get(email, id);
+    const clash = await db.prepare('SELECT id FROM users WHERE email = ? AND id != ?').get(email, id);
     if (clash) return redirectMsg(res, `/admin/students/${id}`, 'err', 'الإيميل مستخدم لحساب تاني.');
-    db.prepare('UPDATE users SET name = ?, email = ?, phone = ?, active = ? WHERE id = ?').run(name, email, phone, active, id);
+    await db.prepare('UPDATE users SET name = ?, email = ?, phone = ?, active = ? WHERE id = ?').run(name, email, phone, active, id);
     log(user.id, 'student_update', `${id}`);
     return redirectMsg(res, `/admin/students/${id}`, 'ok', 'تم حفظ بيانات الطالب.');
   }
@@ -1025,7 +993,7 @@ function handleAdminPost(req, res, pathname, url, body, user, files = []) {
     const id = Number(m[1]);
     const password = String(body.password || '');
     if (password.length < 6) return redirectMsg(res, `/admin/students/${id}`, 'err', 'كلمة المرور 6 أحرف على الأقل.');
-    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(auth.hashPassword(password), id);
+    await db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(auth.hashPassword(password), id);
     log(user.id, 'student_password', `${id}`);
     return redirectMsg(res, `/admin/students/${id}`, 'ok', 'تم تعيين كلمة المرور.');
   }
@@ -1034,10 +1002,10 @@ function handleAdminPost(req, res, pathname, url, body, user, files = []) {
     const id = Number(m[1]);
     const courseId = int(body.course_id);
     const status = body.status === 'pending' ? 'pending' : 'active';
-    if (!db.prepare('SELECT 1 FROM courses WHERE id = ?').get(courseId)) {
+    if (!await db.prepare('SELECT 1 FROM courses WHERE id = ?').get(courseId)) {
       return redirectMsg(res, `/admin/students/${id}`, 'err', 'اختار كورس صحيح.');
     }
-    db.prepare(
+    await db.prepare(
       `INSERT INTO enrollments (user_id, course_id, status, source) VALUES (?, ?, ?, 'admin')
        ON CONFLICT(user_id, course_id) DO UPDATE SET status = ?, updated_at = datetime('now')`
     ).run(id, courseId, status, status);
@@ -1048,9 +1016,8 @@ function handleAdminPost(req, res, pathname, url, body, user, files = []) {
   if (pathname === '/admin/courses') {
     const title = str(body.title, 160);
     if (title.length < 3) return redirectMsg(res, '/admin/courses/new', 'err', 'اكتب عنوان الكورس.');
-    const slug = uniqueSlug(slugify(body.slug || title));
-    const info = db
-      .prepare(
+    const slug = await uniqueSlug(slugify(body.slug || title));
+    const info = await db.prepare(
         `INSERT INTO courses (title, slug, summary, description, price, old_price, cover_emoji, cover_color, level, duration_hours, published, sort_order)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
@@ -1077,10 +1044,10 @@ function handleAdminPost(req, res, pathname, url, body, user, files = []) {
     const title = str(body.title, 160);
     if (title.length < 3) return redirectMsg(res, `/admin/courses/${id}`, 'err', 'اكتب عنوان الكورس.');
     const slugInput = str(body.slug, 120);
-    let slug = slugInput ? slugify(slugInput) : db.prepare('SELECT slug FROM courses WHERE id = ?').get(id).slug;
-    const clash = db.prepare('SELECT id FROM courses WHERE slug = ? AND id != ?').get(slug, id);
-    if (clash) slug = uniqueSlug(slug);
-    db.prepare(
+    let slug = slugInput ? slugify(slugInput) : (await db.prepare('SELECT slug FROM courses WHERE id = ?').get(id)).slug;
+    const clash = await db.prepare('SELECT id FROM courses WHERE slug = ? AND id != ?').get(slug, id);
+    if (clash) slug = await uniqueSlug(slug);
+    await db.prepare(
       `UPDATE courses SET title = ?, slug = ?, summary = ?, description = ?, price = ?, old_price = ?,
         cover_emoji = ?, cover_color = ?, level = ?, duration_hours = ?, published = ?, sort_order = ?
        WHERE id = ?`
@@ -1105,7 +1072,7 @@ function handleAdminPost(req, res, pathname, url, body, user, files = []) {
 
   if ((m = pathname.match(/^\/admin\/courses\/(\d+)\/delete$/))) {
     const id = Number(m[1]);
-    db.prepare('DELETE FROM courses WHERE id = ?').run(id);
+    await db.prepare('DELETE FROM courses WHERE id = ?').run(id);
     log(user.id, 'course_delete', `${id}`);
     return redirectMsg(res, '/admin/courses', 'ok', 'تم حذف الكورس.');
   }
@@ -1114,7 +1081,7 @@ function handleAdminPost(req, res, pathname, url, body, user, files = []) {
     const courseId = Number(m[1]);
     const title = str(body.title, 160);
     if (title.length < 2) return redirectMsg(res, `/admin/courses/${courseId}`, 'err', 'اكتب عنوان الدرس.');
-    db.prepare(
+    await db.prepare(
       `INSERT INTO lessons (course_id, title, description, video_url, duration_min, sort_order, is_free)
        VALUES (?, ?, ?, ?, ?, ?, ?)`
     ).run(
@@ -1131,7 +1098,7 @@ function handleAdminPost(req, res, pathname, url, body, user, files = []) {
   }
 
   if ((m = pathname.match(/^\/admin\/courses\/(\d+)\/lessons\/(\d+)\/delete$/))) {
-    db.prepare('DELETE FROM lessons WHERE id = ? AND course_id = ?').run(Number(m[2]), Number(m[1]));
+    await db.prepare('DELETE FROM lessons WHERE id = ? AND course_id = ?').run(Number(m[2]), Number(m[1]));
     log(user.id, 'lesson_delete', `${m[2]}`);
     return redirectMsg(res, `/admin/courses/${m[1]}`, 'ok', 'تم حذف الدرس.');
   }
@@ -1141,7 +1108,7 @@ function handleAdminPost(req, res, pathname, url, body, user, files = []) {
     const lessonId = Number(m[2]);
     const title = str(body.title, 160);
     if (title.length < 2) return redirectMsg(res, `/admin/courses/${courseId}`, 'err', 'اكتب عنوان الدرس.');
-    db.prepare(
+    await db.prepare(
       `UPDATE lessons SET title = ?, video_url = ?, duration_min = ?, sort_order = ?, is_free = ?
        WHERE id = ? AND course_id = ?`
     ).run(
@@ -1159,37 +1126,54 @@ function handleAdminPost(req, res, pathname, url, body, user, files = []) {
 
   if (pathname === '/admin/settings') {
     for (const key of Object.keys(DEFAULT_SETTINGS)) {
-      if (Object.prototype.hasOwnProperty.call(body, key)) setSetting(key, str(body[key], 2000));
+      if (Object.prototype.hasOwnProperty.call(body, key)) await setSetting(key, str(body[key], 2000));
     }
     log(user.id, 'settings_update', '');
     return redirectMsg(res, '/admin/settings', 'ok', 'تم حفظ الإعدادات.');
   }
 
   if (pathname === '/admin/password') {
-    const row = db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
+    const row = await db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
     if (!auth.verifyPassword(String(body.current || ''), row.password_hash)) {
       return redirectMsg(res, '/admin/settings', 'err', 'كلمة المرور الحالية مش صح.');
     }
     const next = String(body.next || '');
     if (next.length < 8) return redirectMsg(res, '/admin/settings', 'err', 'كلمة المرور الجديدة 8 أحرف على الأقل.');
-    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(auth.hashPassword(next), user.id);
+    await db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(auth.hashPassword(next), user.id);
     return redirectMsg(res, '/admin/settings', 'ok', 'تم تغيير كلمة مرور المدير.');
   }
 
   return redirect(res, '/admin');
 }
 
-/* ---------------------------------- schema ---------------------------------- */
+/* --------------------------------- bootstrap --------------------------------- */
 
-db.exec(`
-CREATE TABLE IF NOT EXISTS lesson_progress (
-  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  lesson_id INTEGER NOT NULL REFERENCES lessons(id) ON DELETE CASCADE,
-  completed_at TEXT NOT NULL DEFAULT (datetime('now')),
-  PRIMARY KEY (user_id, lesson_id)
-);
-`);
+async function init() {
+  await initDb();
+  await seed();
+  await auth.cleanupSessions();
+}
 
-server.listen(PORT, () => {
-  console.log(`Tecno Soft platform running on http://localhost:${PORT}`);
-});
+let readyPromise = null;
+function ready() {
+  if (!readyPromise) readyPromise = init().catch((err) => { readyPromise = null; throw err; });
+  return readyPromise;
+}
+
+async function handler(req, res) {
+  await ready();
+  return route(req, res);
+}
+
+module.exports = { handler, init };
+
+if (require.main === module) {
+  ready().then(() => {
+    http.createServer(handler).listen(PORT, () => {
+      console.log(`Tecno Soft platform running on http://localhost:${PORT}`);
+    });
+  }).catch((err) => {
+    console.error('startup failed', err);
+    process.exit(1);
+  });
+}

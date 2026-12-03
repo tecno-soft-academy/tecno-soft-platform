@@ -54,7 +54,7 @@ async function main() {
     const row = await pg.run(
       `INSERT INTO courses (title, slug, summary, description, price, old_price, cover_emoji,
          cover_color, level, duration_hours, published, sort_order)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE, ?) RETURNING id`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?) RETURNING id`,
       [
         course.title,
         course.slug,
@@ -74,7 +74,7 @@ async function main() {
       await pg.run(
         `INSERT INTO lessons (course_id, title, description, video_url, duration_min, sort_order, is_free)
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [row.id, title, description, videoUrl, durationMin, lessonOrder++, Boolean(isFree)]
+        [row.id, title, description, videoUrl, durationMin, lessonOrder++, isFree ? 1 : 0]
       );
     }
     console.log('course seeded:', course.title, 'lessons', course.lessons.length);

@@ -34,11 +34,11 @@ function parseCookies(req) {
   return out;
 }
 
-function createSession(userId) {
+async function createSession(userId) {
   const id = crypto.randomBytes(32).toString('hex');
   const csrf = crypto.randomBytes(24).toString('hex');
   const expires = new Date(Date.now() + SESSION_DAYS * 864e5).toISOString();
-  db.prepare('INSERT INTO sessions (id, user_id, csrf, expires_at) VALUES (?, ?, ?, ?)').run(id, userId, csrf, expires);
+  await db.prepare('INSERT INTO sessions (id, user_id, csrf, expires_at) VALUES (?, ?, ?, ?)').run(id, userId, csrf, expires);
   return { id, csrf, expires };
 }
 
@@ -58,11 +58,10 @@ function clearCookie() {
   return `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
 }
 
-function getSession(req) {
+async function getSession(req) {
   const sid = parseCookies(req)[SESSION_COOKIE];
   if (!sid) return null;
-  const row = db
-    .prepare(
+  const row = await db.prepare(
       `SELECT s.id AS sid, s.csrf, s.expires_at, u.id, u.name, u.email, u.phone, u.role, u.active
        FROM sessions s JOIN users u ON u.id = s.user_id
        WHERE s.id = ?`
@@ -70,7 +69,7 @@ function getSession(req) {
     .get(sid);
   if (!row) return null;
   if (new Date(row.expires_at).getTime() < Date.now()) {
-    db.prepare('DELETE FROM sessions WHERE id = ?').run(sid);
+    await db.prepare('DELETE FROM sessions WHERE id = ?').run(sid);
     return null;
   }
   if (!row.active) return null;
@@ -81,13 +80,13 @@ function getSession(req) {
   };
 }
 
-function destroySession(req) {
+async function destroySession(req) {
   const sid = parseCookies(req)[SESSION_COOKIE];
-  if (sid) db.prepare('DELETE FROM sessions WHERE id = ?').run(sid);
+  if (sid) await db.prepare('DELETE FROM sessions WHERE id = ?').run(sid);
 }
 
-function cleanupSessions() {
-  db.prepare("DELETE FROM sessions WHERE expires_at < datetime('now')").run();
+async function cleanupSessions() {
+  await db.prepare("DELETE FROM sessions WHERE expires_at < datetime('now')").run();
 }
 
 module.exports = {
