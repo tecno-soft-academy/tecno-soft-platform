@@ -646,3 +646,5 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .95em; 
   border-radius: 10px; text-decoration: none; color: inherit; background: #fbfdff;
 }
 .msg-file:hover { border-color: var(--blue-400, #38a9f0); }
+
+.field[hidden] { display: none; }
