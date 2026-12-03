@@ -507,7 +507,7 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .95em; 
 /* ------------------------------- responsive ------------------------------- */
 @media (max-width: 1024px) {
   .hero-grid { grid-template-columns: 1fr; }
-  .hero-art { order: -1; }
+  .hero-art { order: 0; }
   .hero-card { max-width: 100%; }
   .course-layout, .pay-layout, .account-layout, .admin-grid { grid-template-columns: 1fr; }
   .course-side, .pay-side { position: static; }
@@ -585,3 +585,11 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .95em; 
 .learn-main .prose, .learn-main .panel p { color: #dbe7f7; }
 .side-dur { white-space: nowrap; }
 .learn-side .side-title { line-height: 1.35; }
+
+@media (max-width: 780px) {
+  .hide-sm { display: none; }
+  .brand-text strong { font-size: .92rem; white-space: nowrap; }
+  .header-inner { gap: .5rem; }
+  .section-head { flex-wrap: wrap; }
+  .section-head h2 { font-size: 1.25rem; }
+}

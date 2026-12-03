@@ -114,7 +114,7 @@ function layout({ title, body, user, active = '', bodyClass = '', settings }) {
        </div>`
     : `<div class="user-menu">
          <a class="btn btn-ghost btn-sm" href="/login">دخول</a>
-         <a class="btn btn-primary btn-sm" href="/register">إنشاء حساب</a>
+         <a class="btn btn-primary btn-sm hide-sm" href="/register">إنشاء حساب</a>
        </div>`;
 
   return `<!doctype html>
