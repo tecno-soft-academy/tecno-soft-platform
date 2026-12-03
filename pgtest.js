@@ -70,6 +70,28 @@ function toPg(sql) {
   const prog = await one('SELECT COUNT(*)::int AS c FROM lesson_progress WHERE user_id = ?', [u.row.id]);
   console.log('progress rows:', prog.c);
 
+  // admin messaging: one message to a course, one attachment, unread count
+  const m = await run(
+    `INSERT INTO messages (course_id, user_id, audience, subject, body, recipients, created_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+    [c.row.id, null, 'course', 'موعد الحصة القادمة', 'الحصة السبت 7 مساءً.', 1, 1]
+  );
+  await run('INSERT INTO message_recipients (message_id, user_id) VALUES (?, ?)', [m.row.id, u.row.id]);
+  await run(
+    'INSERT INTO message_files (message_id, filename, mime_type, byte_size, data) VALUES (?, ?, ?, ?, ?)',
+    [m.row.id, 'notes.pdf', 'application/pdf', 4, Buffer.from('%PDF').toString('base64')]
+  );
+  const unread = await one(
+    'SELECT COUNT(*)::int AS c FROM message_recipients WHERE user_id = ? AND read_at IS NULL',
+    [u.row.id]
+  );
+  const inbox = await many(
+    `SELECT m.id, m.subject, mr.read_at, (SELECT COUNT(*)::int FROM message_files f WHERE f.message_id = m.id) AS file_count
+     FROM message_recipients mr JOIN messages m ON m.id = mr.message_id WHERE mr.user_id = ?`,
+    [u.row.id]
+  );
+  console.log('messages: unread', unread.c, 'inbox rows', inbox.length, 'files', inbox[0].file_count);
+
   await db.close();
   console.log('ALL PG CHECKS PASSED');
 })().catch((e) => {
