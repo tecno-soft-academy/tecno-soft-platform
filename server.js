@@ -367,7 +367,7 @@ function serveStatic(pathname, res) {
         : rel.endsWith('.svg')
           ? 'image/svg+xml'
           : 'application/octet-stream';
-    res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'public, max-age=3600' });
+    res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'public, max-age=300' });
     res.end(data);
   });
 }

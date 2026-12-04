@@ -652,3 +652,6 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .95em; 
 .buy-price.free { color: #0f9d58; }
 .free-note { display: inline-block; margin: 6px 0 4px; padding: 6px 12px; border-radius: 999px; background: rgba(255,255,255,.16); font-size: 14px; }
 .free-note a { color: #fff; text-decoration: underline; }
+
+.buy-box form { margin: 0 0 10px; }
+.buy-box .free-line { margin-top: 10px; line-height: 1.7; }

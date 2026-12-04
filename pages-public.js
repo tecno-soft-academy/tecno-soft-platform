@@ -184,8 +184,8 @@ function coursePage({ settings, course, lessons, user, enrollment, payment, req 
              <li><span class="tick">${icon('check', 15)}</span> بدون أي دفع</li>
              <li><span class="tick">${icon('check', 15)}</span> شهادة إتمام</li>
            </ul>
+           <p class="muted small center free-line">كورس مجاني بالكامل • للاستفسار: <a href="tel:${esc(contact)}" dir="ltr">${esc(contact)}</a></p>
            ${user ? `<form method="post" action="/enroll/${course.id}"><input type="hidden" name="_csrf" value="${esc(user.csrf)}"><button class="btn btn-primary btn-block btn-lg" type="submit">سجّل مجاناً</button></form>` : `<a class="btn btn-primary btn-block btn-lg" href="/register?course=${course.id}">سجّل مجاناً</a>`}
-           <p class="muted small center">كورس مجاني بالكامل • للاستفسار: <a href="tel:${esc(contact)}" dir="ltr">${esc(contact)}</a></p>
          </div>`
         : `<div class="buy-box">
            <div class="buy-price">${money(course.price)}${course.old_price > course.price ? `<s>${money(course.old_price)}</s>` : ''}</div>
