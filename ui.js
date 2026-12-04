@@ -102,6 +102,38 @@ function flash(req) {
   return `${err ? `<div class="flash flash-err">${esc(err)}</div>` : ''}${ok ? `<div class="flash flash-ok">${esc(ok)}</div>` : ''}`;
 }
 
+
+/* أيقونة روبوت المساعد — SVG مرسومة مرة واحدة وتُستخدم في الزرار والهيدر */
+function robotAvatar(idSuffix) {
+  const s = String(idSuffix || 'a');
+  return `<svg viewBox="0 0 48 48" aria-hidden="true" focusable="false" class="robot-svg">
+  <defs>
+    <linearGradient id="rh${s}" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#d7e6ff"/>
+    </linearGradient>
+    <linearGradient id="rv${s}" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#16346f"/><stop offset="1" stop-color="#061634"/>
+    </linearGradient>
+    <radialGradient id="rg${s}">
+      <stop offset="0" stop-color="#7dd3fc" stop-opacity=".85"/>
+      <stop offset="1" stop-color="#7dd3fc" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <circle cx="24" cy="8.5" r="7.5" fill="url(#rg${s})"/>
+  <path d="M24 16.4V11" stroke="#eaf7ff" stroke-width="2.2" stroke-linecap="round"/>
+  <circle cx="24" cy="9.4" r="2.5" fill="#a5e4ff" class="robot-dot"/>
+  <rect x="6.4" y="20" width="4.2" height="9" rx="2.1" fill="#c7d8f7"/>
+  <rect x="37.4" y="20" width="4.2" height="9" rx="2.1" fill="#c7d8f7"/>
+  <rect x="9.6" y="15" width="28.8" height="23" rx="9.4" fill="url(#rh${s})"/>
+  <rect x="13.6" y="19.2" width="20.8" height="14.6" rx="7" fill="url(#rv${s})"/>
+  <circle cx="20" cy="25.4" r="2.35" fill="#eaf7ff"/>
+  <circle cx="28" cy="25.4" r="2.35" fill="#eaf7ff"/>
+  <circle cx="20.8" cy="24.6" r=".85" fill="#7dd3fc"/>
+  <circle cx="28.8" cy="24.6" r=".85" fill="#7dd3fc"/>
+  <path d="M20.6 29.8q3.4 2.3 6.8 0" stroke="#7dd3fc" stroke-width="1.7" fill="none" stroke-linecap="round"/>
+</svg>`;
+}
+
 function layout({ title, body, user, active = '', bodyClass = '', settings }) {
   const s = settings || getSettings();
   const year = new Date().getFullYear();
@@ -130,7 +162,7 @@ function layout({ title, body, user, active = '', bodyClass = '', settings }) {
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&family=Noto+Color+Emoji&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/public/styles.css?v=6">
+<link rel="stylesheet" href="/public/styles.css?v=7">
 <link rel="icon" type="image/png" href="/public/favicon.png">
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#071b45">
@@ -199,9 +231,10 @@ function layout({ title, body, user, active = '', bodyClass = '', settings }) {
 <script src="/public/app.js"></script>
 <script src="/public/pwa.js" defer></script>
   ${String(s.assistant_enabled) === '0' ? '' : `
-  <button type="button" class="ai-fab" id="aiFab" aria-label="المساعد الذكي"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7.6" width="16" height="12" rx="4.2"/><path d="M12 3.4v3.4"/><circle cx="12" cy="2.7" r="1.1" fill="currentColor" stroke="none"/><circle cx="9" cy="13.2" r="1.5" fill="currentColor" stroke="none"/><circle cx="15" cy="13.2" r="1.5" fill="currentColor" stroke="none"/><path d="M9.3 16.7h5.4"/><path d="M2.6 12.2v3.6M21.4 12.2v3.6"/></svg><span>مساعد</span></button>
+  <button type="button" class="ai-fab" id="aiFab" aria-label="المساعد الذكي — اسألني"><span class="ai-fab-avatar">${robotAvatar('fab')}</span><span class="ai-fab-tip">اسألني</span><span class="ai-online" aria-hidden="true"></span></button>
   <section class="ai-panel" id="aiPanel" hidden>
     <header class="ai-head">
+      <span class="ai-head-avatar">${robotAvatar('head')}</span>
       <strong>المساعد الذكي</strong>
       <button type="button" class="ai-close" id="aiClose" aria-label="إغلاق">×</button>
     </header>
