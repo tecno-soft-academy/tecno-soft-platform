@@ -7,7 +7,7 @@ const crypto = require('crypto');
 const { URL } = require('url');
 const { Readable } = require('stream');
 
-const { db, getSettings, setSetting, log, DEFAULT_SETTINGS, init: initDb } = require('./db');
+const { db, getSettings, setSetting, log, DEFAULT_SETTINGS, init: initDb, loadSettings } = require('./db');
 const video = require('./video');
 const auth = require('./auth');
 const { seed } = require('./seed');
@@ -312,6 +312,16 @@ async function streamVideo(req, res, lesson) {
 
 /* ---------------------------------- routing --------------------------------- */
 
+
+/* الإعدادات محفوظة في الذاكرة لكل نسخة من السيرفر؛ بنعيد تحميلها كل فترة قصيرة
+   عشان أي تغيير من لوحة التحكم (زي رقم الواتساب) يظهر على كل النسخ من غير نشر. */
+let settingsRefreshedAt = 0;
+async function refreshSettings() {
+  if (Date.now() - settingsRefreshedAt < 15000) return;
+  settingsRefreshedAt = Date.now();
+  try { await loadSettings(); } catch (e) { }
+}
+
 async function route(req, res) {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const pathname = decodeURIComponent(url.pathname);
@@ -373,6 +383,7 @@ async function route(req, res) {
       return res.end(sw);
     }
 
+    await refreshSettings();
     if (pathname === '/assistant' && method === 'POST') return handleAssistant(req, res);
 
     if (method === 'POST') {

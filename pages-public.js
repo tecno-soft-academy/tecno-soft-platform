@@ -1,6 +1,6 @@
 'use strict';
 
-const { esc, money, fmtDate, videoEmbed, statusBadge, flash, layout, emptyState, icon } = require('./ui');
+const { esc, money, fmtDate, videoEmbed, statusBadge, flash, layout, emptyState, icon, waNumber } = require('./ui');
 const video = require('./video');
 
 /* Protected player: direct file URLs are proxied through a signed, expiring
@@ -256,7 +256,7 @@ function coursePage({ settings, course, lessons, user, enrollment, payment, req 
           <div class="panel small-panel">
             <h3>محتاج مساعدة؟</h3>
             <p class="muted small">كلّمنا على واتساب أو ابعت إيميل وهنرد عليك.</p>
-            <a class="btn btn-ghost btn-block btn-sm" href="https://wa.me/${esc(settings.whatsapp_number)}" target="_blank" rel="noopener">واتساب الأكاديمية</a>
+            <a class="btn btn-ghost btn-block btn-sm" href="https://wa.me/${waNumber(settings)}" target="_blank" rel="noopener">واتساب الأكاديمية</a>
           </div>
         </aside>
       </div>
@@ -522,7 +522,7 @@ function payPage({ settings, user, course, enrollment, payments, req, selected }
             <div class="summary-row"><span>الحالة</span><span>${enrollment ? statusBadge(enrollment.status) : '<span class="badge badge-muted">لم يبدأ</span>'}</span></div>
             <hr>
             <p class="muted small">لو محتاج مساعدة في التحويل كلّمنا على واتساب.</p>
-            <a class="btn btn-ghost btn-block btn-sm" href="https://wa.me/${esc(settings.whatsapp_number)}" target="_blank" rel="noopener">واتساب الأكاديمية</a>
+            <a class="btn btn-ghost btn-block btn-sm" href="https://wa.me/${waNumber(settings)}" target="_blank" rel="noopener">واتساب الأكاديمية</a>
           </div>
         </aside>
       </div>

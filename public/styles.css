@@ -741,3 +741,28 @@ body.install-open .ai-panel{bottom:156px}
   .ai-fab::after,.robot-dot,.ai-online{animation:none}
   .ai-fab,.ai-fab-tip{transition:none}
 }
+
+
+/* ===== زرار واتساب العائم ===== */
+.wa-fab{position:fixed;right:18px;bottom:18px;z-index:60;width:56px;height:56px;border-radius:50%;
+  display:grid;place-items:center;text-decoration:none;
+  background:linear-gradient(150deg,#3ee07a 0%,#25d366 42%,#0f8a5f 100%);
+  box-shadow:0 12px 26px rgba(15,138,95,.34), inset 0 1px 0 rgba(255,255,255,.35);
+  transition:transform .18s ease, box-shadow .18s ease}
+.wa-fab:hover{transform:translateY(-2px) scale(1.05);box-shadow:0 16px 32px rgba(15,138,95,.42)}
+.wa-fab:active{transform:scale(.97)}
+.wa-fab:focus-visible{outline:3px solid #7ef0a8;outline-offset:3px}
+.wa-fab-icon{display:grid;place-items:center;color:#fff}
+.wa-fab-icon svg{width:30px;height:30px;display:block}
+.wa-fab-tip{position:absolute;right:0;bottom:calc(100% + 12px);transform:translateY(4px);white-space:nowrap;
+  background:#071b45;color:#fff;font-size:12.5px;font-weight:700;padding:6px 11px;border-radius:10px;
+  opacity:0;pointer-events:none;transition:opacity .16s ease, transform .16s ease;box-shadow:0 8px 18px rgba(7,27,69,.22)}
+.wa-fab-tip::after{content:"";position:absolute;top:100%;right:26px;transform:translateX(50%);border:5px solid transparent;border-top-color:#071b45}
+.wa-fab:hover .wa-fab-tip,.wa-fab:focus-visible .wa-fab-tip{opacity:1;transform:translateY(0)}
+body.install-open .wa-fab{bottom:96px}
+@media (hover:none){.wa-fab-tip{display:none}}
+@media (max-width:520px){
+  .wa-fab{right:14px;bottom:14px;width:50px;height:50px}
+  .wa-fab-icon svg{width:27px;height:27px}
+  body.install-open .wa-fab{bottom:92px}
+}
