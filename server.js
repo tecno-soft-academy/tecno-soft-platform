@@ -547,6 +547,11 @@ async function handleGet(req, res, pathname, url) {
     return send(res, 200, pub.kidsPage({ settings, user, req, slides, videos }));
   }
 
+  if (pathname === '/kids/register') {
+    const token = user ? user.csrf : csrfToken(req, res);
+    return send(res, 200, pub.kidsRegisterPage({ settings, user, req: { ...req, csrf: token } }));
+  }
+
   if (pathname === '/courses') {
     const like = `%${q}%`;
     const courses = await db.prepare(
@@ -902,7 +907,10 @@ async function handleAdminGet(req, res, pathname, url, settings, user) {
     const videos = await db.prepare(
       'SELECT id, title, url, published, sort_order FROM kids_videos ORDER BY sort_order, id'
     ).all();
-    return send(res, 200, adm.adminKids({ user, settings, req, slides, videos }));
+    const requests = await db.prepare(
+      'SELECT id, child_name, child_age, parent_name, phone, email, notes, created_at FROM kids_requests ORDER BY created_at DESC, id DESC LIMIT 200'
+    ).all();
+    return send(res, 200, adm.adminKids({ user, settings, req, slides, videos, requests }));
   }
 
   if (pathname === '/admin/settings') {
@@ -949,6 +957,25 @@ async function handlePost(req, res, pathname, url, body, files = []) {
       return redirectMsg(res, `/pay/${courseId}`, 'ok', 'تم إنشاء حسابك، كمّل الدفع.');
     }
     return redirectMsg(res, '/dashboard', 'ok', 'أهلاً بيك! حسابك جاهز.');
+  }
+
+  if (pathname === '/kids/register') {
+    const childName = str(body.child_name, 120);
+    const childAge = str(body.child_age, 20);
+    const parentName = str(body.parent_name, 120);
+    const phone = str(body.phone, 40).replace(/\s+/g, '');
+    const email = str(body.email, 200).toLowerCase();
+    const notes = str(body.notes, 1000);
+    if (childName.length < 3) return redirectMsg(res, '/kids/register', 'err', 'اكتب اسم الطفل بالكامل.');
+    if (!childAge) return redirectMsg(res, '/kids/register', 'err', 'اختار سن الطفل.');
+    if (parentName.length < 3) return redirectMsg(res, '/kids/register', 'err', 'اكتب اسم ولي الأمر.');
+    if (!/^01\d{9}$/.test(phone)) return redirectMsg(res, '/kids/register', 'err', 'رقم الموبايل مش صحيح. اكتبه بالشكل 01xxxxxxxxx.');
+    if (email && !isEmail(email)) return redirectMsg(res, '/kids/register', 'err', 'الإيميل مش صحيح.');
+    await db.prepare(
+      'INSERT INTO kids_requests (child_name, child_age, parent_name, phone, email, notes) VALUES (?, ?, ?, ?, ?, ?)'
+    ).run(childName, childAge, parentName, phone, email, notes);
+    log(null, 'kids_request', phone);
+    return redirectMsg(res, '/kids/register', 'ok', 'وصلنا طلبك. هنتواصل معاك على رقم الموبايل لتأكيد تسجيل طفلك.');
   }
 
   if (pathname === '/login') {
@@ -1371,6 +1398,13 @@ async function handleAdminPost(req, res, pathname, url, body, user, files = []) 
       await db.prepare('UPDATE slides SET sort_order = ? WHERE id = ?').run(row.sort_order, neighbour.id);
     }
     return redirectMsg(res, back, 'ok', 'تم تغيير الترتيب.');
+  }
+
+  m = pathname.match(/^\/admin\/kids\/requests\/(\d+)\/delete$/);
+  if (m) {
+    await db.prepare('DELETE FROM kids_requests WHERE id = ?').run(int(m[1]));
+    log(user.id, 'kids_request_delete', m[1]);
+    return redirectMsg(res, '/admin/kids', 'ok', 'تم حذف الطلب.');
   }
 
   if (pathname === '/admin/kids/videos/add') {

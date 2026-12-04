@@ -87,3 +87,15 @@ CREATE TABLE IF NOT EXISTS kids_videos (
   published INTEGER NOT NULL DEFAULT 1,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 CREATE INDEX IF NOT EXISTS idx_kids_videos_order ON kids_videos(sort_order, id);
+
+CREATE TABLE IF NOT EXISTS kids_requests (
+  id BIGSERIAL PRIMARY KEY,
+  child_name TEXT NOT NULL DEFAULT '',
+  child_age TEXT NOT NULL DEFAULT '',
+  parent_name TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  email TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'new',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS idx_kids_req_created ON kids_requests(created_at DESC);

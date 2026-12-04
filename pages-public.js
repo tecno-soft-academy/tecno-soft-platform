@@ -161,7 +161,7 @@ function homePage({ settings, courses, stats, user, req, slides }) {
     </section>
 
     ${flash(req)}
-    ${(slides && slides.length) ? '<script src="/public/slider.js" defer></script>' : ''}
+    ${(slides && slides.length) ? '<script src="/public/slider.js?v=2" defer></script>' : ''}
     `
   });
 }
@@ -768,7 +768,7 @@ function kidsPage({ settings, user, req, slides, videos }) {
             ${K.badges.map((b) => `<span class="kids-badge">${esc(b)}</span>`).join('')}
           </div>
           <div class="hero-actions">
-            <a class="btn btn-primary btn-lg" href="/register?kids=1">سجّل طفلك</a>
+            <a class="btn btn-primary btn-lg" href="/kids/register">سجّل طفلك</a>
             ${wa ? `<a class="btn btn-ghost btn-lg" href="https://wa.me/${wa}" target="_blank" rel="noopener">كلّمنا واتساب</a>` : ''}
           </div>
           <p class="kids-supervisor">${esc(K.supervisor)}</p>
@@ -845,21 +845,6 @@ function kidsPage({ settings, user, req, slides, videos }) {
         <div class="section-head center"><div><span class="eyebrow">نقاط التفوق</span><h2>إيه اللي يميّزنا</h2></div></div>
         <div class="features kids-features">
           ${K.excellence.map((x) => `<div class="feature"><h3>${esc(x.title)}</h3><p>${esc(x.body)}</p></div>`).join('')}
-        </div>
-      </div>
-    </section>`;
-
-  const axesSection = `
-    <section class="section section-alt" id="kids-axes">
-      <div class="container">
-        <div class="section-head center"><div><span class="eyebrow">محاور التعلم</span><h2>سبعة محاور، برنامج واحد</h2></div></div>
-        <p class="kids-note center">${esc(K.axes_note)}</p>
-        <div class="kids-axes">
-          ${K.axes.map((a, i) => `
-            <article class="kids-axis">
-              <span class="kids-axis-num">${i + 1}</span>
-              <div><h3>${esc(a.name)}</h3><p>${esc(a.focus)}</p></div>
-            </article>`).join('')}
         </div>
       </div>
     </section>`;
@@ -944,7 +929,7 @@ function kidsPage({ settings, user, req, slides, videos }) {
           <p>الأماكن محدودة، وسجل من المنصة في دقيقة.</p>
         </div>
         <div class="hero-actions">
-          <a class="btn btn-primary btn-lg" href="/register?kids=1">سجّل طفلك</a>
+          <a class="btn btn-primary btn-lg" href="/kids/register">سجّل طفلك</a>
           ${wa ? `<a class="btn btn-ghost btn-lg" href="https://wa.me/${wa}" target="_blank" rel="noopener">كلّمنا واتساب</a>` : ''}
         </div>
       </div>
@@ -963,7 +948,6 @@ function kidsPage({ settings, user, req, slides, videos }) {
     ${philosophySection}
     ${groupsSection}
     ${excellenceSection}
-    ${axesSection}
     ${aiSection}
     ${methodologySection}
     ${daySection}
@@ -972,16 +956,56 @@ function kidsPage({ settings, user, req, slides, videos }) {
     ${stepsSection}
     ${faqSection}
     ${ctaSection}
-    ${hasSlides ? '<script src="/public/slider.js" defer></script>' : ''}
+    ${hasSlides ? '<script src="/public/slider.js?v=2" defer></script>' : ''}
     ${hasVideos ? '<script src="/public/kids-video.js" defer></script>' : ''}`
   });
 }
 
 
+function kidsRegisterPage({ settings, user, req }) {
+  const K = KIDS;
+  return layout({
+    title: 'تسجيل طفل في الحضانة',
+    settings,
+    user,
+    active: 'kids',
+    body: `
+    <section class="auth-wrap">
+      <div class="auth-card">
+        <div class="auth-head">
+          <h1>سجّل طفلك في ${esc(K.short)}</h1>
+          <p class="muted">املأ البيانات دي وهنتواصل معاك على رقم الموبايل لتأكيد التسجيل.</p>
+        </div>
+        ${flash(req)}
+        <form method="post" action="/kids/register" class="form">
+          <input type="hidden" name="_csrf" value="${esc(user ? user.csrf : req.csrf)}">
+          <label>اسم الطفل<input type="text" name="child_name" required maxlength="120" placeholder="مثال: يوسف أحمد"></label>
+          <label>سن الطفل
+            <select name="child_age" required>
+              <option value="">اختار السن</option>
+              <option value="3">3 سنوات</option>
+              <option value="4">4 سنوات</option>
+              <option value="5">5 سنوات</option>
+              <option value="6+">6 سنوات أو أكبر</option>
+            </select>
+          </label>
+          <label>اسم ولي الأمر<input type="text" name="parent_name" required maxlength="120" placeholder="مثال: أحمد محمد"></label>
+          <label>رقم الموبايل<input type="tel" name="phone" required maxlength="20" placeholder="01xxxxxxxxx" dir="ltr"></label>
+          <label>البريد الإلكتروني (اختياري)<input type="email" name="email" maxlength="200" placeholder="you@example.com" dir="ltr"></label>
+          <label>ملاحظات (اختياري)<textarea name="notes" rows="3" maxlength="1000" placeholder="أي حاجة تحب تعرفنا عليها عن الطفل"></textarea></label>
+          <button class="btn btn-primary btn-block btn-lg" type="submit">إرسال طلب التسجيل</button>
+        </form>
+        <p class="auth-switch"><a href="/kids">رجوع لصفحة الحضانة</a></p>
+      </div>
+    </section>`
+  });
+}
+
 module.exports = {
   videoPlayer,
   homePage,
   kidsPage,
+  kidsRegisterPage,
   coursesPage,
   coursePage,
   previewPage,

@@ -637,7 +637,7 @@ function adminMessages({ user, settings, req, students, courses, sent }) {
   });
 }
 
-function adminKids({ user, settings, req, slides, videos }) {
+function adminKids({ user, settings, req, slides, videos, requests }) {
   const list = slides || [];
   const vids = videos || [];
 
@@ -705,6 +705,23 @@ function adminKids({ user, settings, req, slides, videos }) {
     active: 'kids',
     body: `
     <div class="panel">
+      <h2>طلبات تسجيل الأطفال (${(requests || []).length})</h2>
+      <p class="muted">دي طلبات "سجّل طفلك" من صفحة الحضانة. تواصل مع ولي الأمر على الرقم لتأكيد التسجيل.</p>
+      ${(requests || []).length ? `<table class="table">
+        <thead><tr><th>الطفل</th><th>السن</th><th>ولي الأمر</th><th>الموبايل</th><th>ملاحظات</th><th>التاريخ</th><th></th></tr></thead>
+        <tbody>${requests.map((r) => `<tr>
+          <td>${esc(r.child_name)}</td>
+          <td>${esc(r.child_age)}</td>
+          <td>${esc(r.parent_name)}${r.email ? `<br><span class="muted small" dir="ltr">${esc(r.email)}</span>` : ''}</td>
+          <td dir="ltr" class="nowrap">${esc(r.phone)}</td>
+          <td>${r.notes ? esc(r.notes) : '<span class="muted">—</span>'}</td>
+          <td class="nowrap muted small">${fmtDate(r.created_at, true)}</td>
+          <td><form method="post" action="/admin/kids/requests/${r.id}/delete" class="inline-form" onsubmit="return confirm('متأكد إنك عايز تحذف الطلب؟')"><input type="hidden" name="_csrf" value="${esc(user.csrf)}"><button class="btn btn-danger btn-sm" type="submit">حذف</button></form></td>
+        </tr>`).join('')}</tbody>
+      </table>` : '<p class="muted">مفيش طلبات تسجيل لسه.</p>'}
+    </div>
+
+    <div class="panel">
       <h2>فيديوهات AI Kids (${vids.length})</h2>
       <p class="muted">كل فيديو بيظهر كأيقونة (تاب) فوق المشغل، والزائر يبدّل بينهم. اللينك ينفع يوتيوب أو فيميو أو جوجل درايف أو ملف mp4 مباشر.</p>
       <form method="post" action="/admin/kids/videos/add" class="form">
@@ -736,7 +753,7 @@ function adminKids({ user, settings, req, slides, videos }) {
           <input type="text" name="subtitle" maxlength="200" placeholder="مثال: تعلم بالحواس والحركة واللعب">
         </label>
         <label>لينك زرار "اعرف أكثر" (اختياري)
-          <input type="text" name="link_url" dir="ltr" placeholder="/register?kids=1">
+          <input type="text" name="link_url" dir="ltr" placeholder="/kids/register">
         </label>
         <div class="form-actions"><button class="btn btn-primary" type="submit">إضافة الصورة</button></div>
       </form>

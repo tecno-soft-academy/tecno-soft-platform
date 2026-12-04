@@ -2,7 +2,7 @@
    Scope: static assets under /public/ only.
    HTML pages, /admin, /login, /register, /pay, /learn, /stream (video tokens)
    and anything personalized are never intercepted or cached here. */
-const CACHE = 'ts-static-v13';
+const CACHE = 'ts-static-v14';
 const PRECACHE = [
   '/public/styles.css?v=17',
   '/public/app.js',
