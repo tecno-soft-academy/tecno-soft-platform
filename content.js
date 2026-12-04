@@ -83,6 +83,63 @@ const COURSES = [
       ['Photoshop: تطبيق عملي', 'تصميم بوست سوشيال ميديا كامل.', 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/SubaruOutbackOnStreetAndDirt.mp4', 40, 0],
       ['Illustrator: تصميم لوجو', 'الأشكال، النصوص، وإخراج اللوجو بصيغ مختلفة.', 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/VolkswagenGTIReview.mp4', 42, 0]
     ]
+  },
+  {
+    title: 'مقدمة في الذكاء الاصطناعي',
+    slug: 'ai-intro',
+    summary: 'اعرف يعني إيه ذكاء اصطناعي وإزاي بيشتغل، وجرّب أول أداة بنفسك — كورس مجاني بالكامل.',
+    description:
+      'كورس مجاني لكل اللي سامع عن الذكاء الاصطناعي وعايز يفهمه من غير تعقيد. بنشرح الفكرة، وإيه الفرق بين الذكاء الاصطناعي وتعلّم الآلة، وإزاي الأدوات اللي بنستخدمها كل يوم شغالة، وإزاي تستخدمها في المذاكرة والشغل بشكل صح.',
+    price: 0,
+    old_price: 0,
+    cover_emoji: '🤖',
+    cover_color: 'purple',
+    level: 'مبتدئ',
+    duration_hours: '4 ساعات',
+    lessons: [
+      ['إيه هو الذكاء الاصطناعي؟', 'تعريف بسيط بأمثلة من حياتنا اليومية.', 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4', 16, 1],
+      ['إزاي الآلة بتتعلم؟', 'فكرة البيانات والتدريب بدون رياضيات.', 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4', 20, 0],
+      ['أدوات AI في المذاكرة والشغل', 'استخدام عملي لأدوات المحادثة والتلخيص.', 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4', 22, 0],
+      ['أخلاقيات ومخاطر الاستخدام', 'الأخطاء الشائعة والتحقق من المعلومة.', 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4', 18, 0]
+    ]
+  },
+  {
+    title: 'أساسيات الأمن السيبراني',
+    slug: 'cyber-basics',
+    summary: 'احمي حسابك وموبايلك من الاختراق والنصب الإلكتروني — كورس مجاني لكل مبتدئ.',
+    description:
+      'كورس مجاني عملي عن الأمان الرقمي. بنشرح كلمات المرور القوية، والتحقق بخطوتين، وإزاي تكتشف رسالة نصب أو لينك مشبوه، وإيه تعمله لو حسابك اتخترق. مناسب للطلاب وأولياء الأمور.',
+    price: 0,
+    old_price: 0,
+    cover_emoji: '🛡️',
+    cover_color: 'teal',
+    level: 'مبتدئ',
+    duration_hours: '3 ساعات',
+    lessons: [
+      ['كلمات المرور والتحقق بخطوتين', 'إعداد حساب آمن في خمس دقايق.', 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4', 15, 1],
+      ['اعرف رسالة النصب', 'علامات التصيّد والروابط المشبوهة.', 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoyrides.mp4', 19, 0],
+      ['حماية الموبايل والواتساب', 'إعدادات الخصوصية والنسخ الاحتياطي.', 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerMeltdowns.mp4', 21, 0],
+      ['لو حسابك اتخترق: خطة الإنقاذ', 'خطوات مرتبة لاستعادة الحساب.', 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/Sintel.mp4', 17, 0]
+    ]
+  },
+  {
+    title: 'Excel من الصفر',
+    slug: 'excel-basics',
+    summary: 'جداول ومعادلات وتنسيق وتقارير بسيطة — كورس مجاني للمبتدئين.',
+    description:
+      'كورس مجاني في الإكسل من أول خلية لحد عمل تقرير منسق. بنغطي المعادلات الأساسية، والتنسيق الشرطي، والرسوم البيانية، وده بيخدم أي طالب أو موظف محتاج يشتغل ببيانات.',
+    price: 0,
+    old_price: 0,
+    cover_emoji: '📊',
+    cover_color: 'amber',
+    level: 'مبتدئ',
+    duration_hours: '3 ساعات',
+    lessons: [
+      ['واجهة الإكسل والجداول', 'الصفوف والأعمدة وإدخال البيانات.', 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/TearsOfSteel.mp4', 14, 1],
+      ['المعادلات الأساسية', 'SUM و AVERAGE و IF بأمثلة.', 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/SubaruOutbackOnStreetAndDirt.mp4', 24, 0],
+      ['التنسيق والرسوم البيانية', 'تنسيق شرطي ورسم بياني بسيط.', 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/VolkswagenGTIReview.mp4', 22, 0],
+      ['تقرير عملي كامل', 'نبني تقرير مصاريف من الصفر.', 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/WeAreGoingOnBullrun.mp4', 26, 0]
+    ]
   }
 ];
 
@@ -102,7 +159,8 @@ const DEFAULT_SETTINGS = {
   youtube_url: '',
   announcement: 'التسجيل مفتوح لكورسات الترم الحالي — الأماكن محدودة.',
   payment_note: 'بعد التحويل ابعت رقم العملية من صفحة الكورس، وهنراجع السداد ونفتحلك الكورس على حسابك في أسرع وقت.',
-  bank_note: ''
+  bank_note: '',
+  contact_phone: '01099321173'
 };
 
 module.exports = { COURSES, DEFAULT_SETTINGS };

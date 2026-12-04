@@ -39,6 +39,7 @@ function esc(value) {
 
 function money(n) {
   const v = Number(n) || 0;
+  if (v <= 0) return 'مجاني';
   return `${v.toLocaleString('en-US')} ج.م`;
 }
 

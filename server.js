@@ -518,6 +518,9 @@ async function handleGet(req, res, pathname, url) {
     if (!u) return;
     const course = await getCourse(Number(m[1]));
     if (!course) return send(res, 404, pub.notFoundPage({ settings, user: u }));
+    if (Number(course.price) <= 0) {
+      return redirectMsg(res, `/courses/${course.id}`, 'ok', 'الكورس ده مجاني — اضغط «سجّل مجاناً» وهيفتح على حسابك على طول.');
+    }
     const enr = await getEnrollment(u.id, course.id);
     if (enr && enr.status === 'active') return redirectMsg(res, `/learn/${course.id}`, 'ok', 'الكورس مفتوح على حسابك بالفعل.');
     const payments = await db.prepare('SELECT * FROM payments WHERE user_id = ? AND course_id = ? ORDER BY id DESC')
@@ -767,7 +770,19 @@ async function handlePost(req, res, pathname, url, body, files = []) {
     const session = await auth.createSession(userId);
     res.setHeader('Set-Cookie', auth.sessionCookie(session.id, secureCookies));
     log(userId, 'register', email);
-    if (courseId) return redirectMsg(res, `/pay/${courseId}`, 'ok', 'تم إنشاء حسابك، كمّل الدفع.');
+    if (courseId) {
+      const picked = await getCourse(courseId);
+      if (picked && picked.published && Number(picked.price) <= 0) {
+        await db
+          .prepare(
+            "INSERT INTO enrollments (user_id, course_id, status, source) VALUES (?, ?, 'active', 'free') ON CONFLICT(user_id, course_id) DO UPDATE SET status = 'active', updated_at = datetime('now')"
+          )
+          .run(userId, picked.id);
+        log(userId, 'enroll_free', `${picked.id}`);
+        return redirectMsg(res, `/learn/${picked.id}`, 'ok', 'حسابك جاهز والكورس مفتوح لك مجانًا 🎉');
+      }
+      return redirectMsg(res, `/pay/${courseId}`, 'ok', 'تم إنشاء حسابك، كمّل الدفع.');
+    }
     return redirectMsg(res, '/dashboard', 'ok', 'أهلاً بيك! حسابك جاهز.');
   }
 
@@ -812,11 +827,29 @@ async function handlePost(req, res, pathname, url, body, files = []) {
     return redirect(res, `/learn/${courseId}/${next.id}`);
   }
 
+  if ((m = pathname.match(/^\/enroll\/(\d+)$/))) {
+    const u = await requireLogin(req, res);
+    if (!u) return;
+    const course = await getCourse(Number(m[1]));
+    if (!course || !course.published) return redirect(res, '/courses');
+    if (Number(course.price) > 0) return redirectMsg(res, `/courses/${course.id}`, 'err', 'الكورس ده مدفوع، كمّل من صفحة الكورس.');
+    await db
+      .prepare(
+        "INSERT INTO enrollments (user_id, course_id, status, source) VALUES (?, ?, 'active', 'free') ON CONFLICT(user_id, course_id) DO UPDATE SET status = 'active', updated_at = datetime('now')"
+      )
+      .run(u.id, course.id);
+    log(u.id, 'enroll_free', `${course.id}`);
+    return redirectMsg(res, `/learn/${course.id}`, 'ok', 'تم فتح الكورس على حسابك مجانًا 🎉');
+  }
+
   if ((m = pathname.match(/^\/pay\/(\d+)$/))) {
     const u = await requireLogin(req, res);
     if (!u) return;
     const course = await getCourse(Number(m[1]));
     if (!course) return redirect(res, '/courses');
+    if (Number(course.price) <= 0) {
+      return redirectMsg(res, `/courses/${course.id}`, 'ok', 'الكورس مجاني، مفيش دفع مطلوب.');
+    }
     const method = ['instapay', 'vodafone'].includes(body.method) ? body.method : 'instapay';
     const amount = int(body.amount);
     const reference = str(body.reference, 120);

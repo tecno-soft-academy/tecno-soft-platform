@@ -163,6 +163,8 @@ function coursesPage({ settings, courses, user, req, q }) {
 
 function coursePage({ settings, course, lessons, user, enrollment, payment, req }) {
   const isActive = enrollment && enrollment.status === 'active';
+  const isFree = Number(course.price) <= 0;
+  const contact = settings.contact_phone || '01099321173';
   const priceCard = isActive
     ? `<div class="buy-box">
          <div class="buy-state ok">✅ الكورس مفتوح على حسابك</div>
@@ -174,7 +176,18 @@ function coursePage({ settings, course, lessons, user, enrollment, payment, req 
            <p class="muted small">هنراجع التحويل ونفتح الكورس على حسابك في أقرب وقت.</p>
            <a class="btn btn-ghost btn-block" href="/pay/${course.id}">تفاصيل الدفع</a>
          </div>`
-      : `<div class="buy-box">
+      : isFree
+        ? `<div class="buy-box">
+           <div class="buy-price free">مجاني</div>
+           <ul class="buy-list">
+             <li><span class="tick">${icon('check', 15)}</span> وصول كامل لكل الدروس</li>
+             <li><span class="tick">${icon('check', 15)}</span> بدون أي دفع</li>
+             <li><span class="tick">${icon('check', 15)}</span> شهادة إتمام</li>
+           </ul>
+           ${user ? `<form method="post" action="/enroll/${course.id}"><input type="hidden" name="_csrf" value="${esc(user.csrf)}"><button class="btn btn-primary btn-block btn-lg" type="submit">سجّل مجاناً</button></form>` : `<a class="btn btn-primary btn-block btn-lg" href="/register?course=${course.id}">سجّل مجاناً</a>`}
+           <p class="muted small center">كورس مجاني بالكامل • للاستفسار: <a href="tel:${esc(contact)}" dir="ltr">${esc(contact)}</a></p>
+         </div>`
+        : `<div class="buy-box">
            <div class="buy-price">${money(course.price)}${course.old_price > course.price ? `<s>${money(course.old_price)}</s>` : ''}</div>
            <ul class="buy-list">
              <li><span class="tick">${icon('check', 15)}</span> وصول كامل لكل الدروس</li>
@@ -211,6 +224,7 @@ function coursePage({ settings, course, lessons, user, enrollment, payment, req 
           <a class="crumb" href="/courses">← كل الكورسات</a>
           <h1>${esc(course.title)}</h1>
           <p>${esc(course.summary)}</p>
+          ${isFree ? `<p class="free-note">كورس مجاني • للتواصل والاستفسار: <a href="tel:${esc(contact)}" dir="ltr">${esc(contact)}</a></p>` : ''}
           <div class="course-hero-meta">
             <span>${icon('grad')} ${esc(course.level)}</span>
             <span>${icon('video')} ${lessons.length} درس</span>
