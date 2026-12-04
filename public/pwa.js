@@ -7,7 +7,7 @@
   }
 
   var KEY = 'ts_install_dismissed_at';
-  var WAIT_DAYS = 30;
+  var WAIT_DAYS = 7;
   var banner = document.getElementById('installBanner');
   if (!banner) return;
 
