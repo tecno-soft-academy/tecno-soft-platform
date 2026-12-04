@@ -332,7 +332,7 @@ async function route(req, res) {
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self' 'unsafe-inline'; frame-src https://www.youtube.com https://player.vimeo.com https://drive.google.com; media-src 'self' https: blob:; connect-src 'self'; base-uri 'self'; form-action 'self'"
+    "default-src 'self'; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self' 'unsafe-inline'; frame-src https://www.youtube.com https://player.vimeo.com https://drive.google.com; media-src 'self' https: blob:; connect-src 'self'; base-uri 'self'; form-action 'self'"
   );
 
   try {
@@ -507,6 +507,19 @@ async function handleGet(req, res, pathname, url) {
   const q = url.searchParams.get('q') || '';
   let m;
 
+  m = pathname.match(/^\/slides\/(\d+)\/image$/);
+  if (m) {
+    const row = await db.prepare('SELECT image_mime, image_data FROM slides WHERE id = ?').get(int(m[1]));
+    if (!row || !row.image_data) return send(res, 404, 'Not found', { 'Content-Type': 'text/plain' });
+    const buf = Buffer.from(row.image_data, 'base64');
+    res.writeHead(200, {
+      'Content-Type': row.image_mime || 'image/jpeg',
+      'Content-Length': buf.length,
+      'Cache-Control': 'public, max-age=1800, s-maxage=1800'
+    });
+    return res.end(buf);
+  }
+
   if (pathname === '/') {
     const courses = await db.prepare(
         `SELECT c.*, (SELECT COUNT(*) FROM lessons l WHERE l.course_id = c.id) AS lesson_count
@@ -518,7 +531,10 @@ async function handleGet(req, res, pathname, url) {
       courses: (await db.prepare('SELECT COUNT(*) AS c FROM courses WHERE published = 1').get()).c,
       lessons: (await db.prepare('SELECT COUNT(*) AS c FROM lessons').get()).c
     };
-    return send(res, 200, pub.homePage({ settings, courses, stats, user, req }));
+    const slides = await db.prepare(
+        'SELECT id, title, subtitle, link_url FROM slides WHERE published = 1 ORDER BY sort_order, id LIMIT 12'
+      ).all();
+    return send(res, 200, pub.homePage({ settings, courses, stats, user, req, slides }));
   }
 
   if (pathname === '/courses') {
@@ -860,6 +876,13 @@ async function handleAdminGet(req, res, pathname, url, settings, user) {
     if (!course) return send(res, 404, pub.notFoundPage({ settings, user }));
     const lessons = await getLessons(course.id);
     return send(res, 200, adm.adminCourseEdit({ user, settings, req, course, lessons, isNew: false }));
+  }
+
+  if (pathname === '/admin/slider') {
+    const slides = await db.prepare(
+      'SELECT id, title, subtitle, link_url, published, sort_order FROM slides ORDER BY sort_order, id'
+    ).all();
+    return send(res, 200, adm.adminSlider({ user, settings, req, slides }));
   }
 
   if (pathname === '/admin/settings') {
@@ -1284,6 +1307,47 @@ async function handleAdminPost(req, res, pathname, url, body, user, files = []) 
     await setSetting('assistant_enabled', body.assistant_enabled ? '1' : '0');
     log(user.id, 'assistant_update', '');
     return redirectMsg(res, '/admin/assistant', 'ok', 'تم حفظ معلومات المساعد.');
+  }
+
+  if (pathname === '/admin/slider/add') {
+    const file = (files || []).find((f) => f.field === 'image');
+    if (!file) return redirectMsg(res, '/admin/slider', 'err', 'اختار صورة الأول.');
+    if (!/^image\//i.test(file.mime)) return redirectMsg(res, '/admin/slider', 'err', 'الملف لازم يكون صورة.');
+    if (file.data.length > 3 * 1024 * 1024) return redirectMsg(res, '/admin/slider', 'err', 'الصورة كبيرة، خليها أقل من 3 ميجا.');
+    const maxRow = await db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM slides').get();
+    await db.prepare(
+      'INSERT INTO slides (title, subtitle, link_url, image_mime, image_data, sort_order, published) VALUES (?, ?, ?, ?, ?, ?, 1)'
+    ).run(str(body.title, 120), str(body.subtitle, 200), safeUrl(body.link_url), file.mime, file.data.toString('base64'), (maxRow.m || 0) + 1);
+    log(user.id, 'slide_add', file.filename);
+    return redirectMsg(res, '/admin/slider', 'ok', 'تمت إضافة الصورة للسلايدر.');
+  }
+
+  m = pathname.match(/^\/admin\/slider\/(\d+)\/(delete|move|toggle)$/);
+  if (m) {
+    const id = int(m[1]);
+    const action = m[2];
+    const row = await db.prepare('SELECT * FROM slides WHERE id = ?').get(id);
+    if (!row) return redirectMsg(res, '/admin/slider', 'err', 'الصورة مش موجودة.');
+    if (action === 'delete') {
+      await db.prepare('DELETE FROM slides WHERE id = ?').run(id);
+      log(user.id, 'slide_delete', String(id));
+      return redirectMsg(res, '/admin/slider', 'ok', 'تم حذف الصورة.');
+    }
+    if (action === 'toggle') {
+      await db.prepare('UPDATE slides SET published = ? WHERE id = ?').run(row.published ? 0 : 1, id);
+      return redirectMsg(res, '/admin/slider', 'ok', row.published ? 'تم إخفاء الصورة.' : 'الصورة بقت ظاهرة.');
+    }
+    const dir = str(body.dir, 10);
+    const neighbour = await db.prepare(
+      dir === 'up'
+        ? 'SELECT * FROM slides WHERE sort_order < ? OR (sort_order = ? AND id < ?) ORDER BY sort_order DESC, id DESC LIMIT 1'
+        : 'SELECT * FROM slides WHERE sort_order > ? OR (sort_order = ? AND id > ?) ORDER BY sort_order ASC, id ASC LIMIT 1'
+    ).get(row.sort_order, row.sort_order, id);
+    if (neighbour) {
+      await db.prepare('UPDATE slides SET sort_order = ? WHERE id = ?').run(neighbour.sort_order, row.id);
+      await db.prepare('UPDATE slides SET sort_order = ? WHERE id = ?').run(row.sort_order, neighbour.id);
+    }
+    return redirectMsg(res, '/admin/slider', 'ok', 'تم تغيير الترتيب.');
   }
 
   if (pathname === '/admin/settings') {

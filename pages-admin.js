@@ -29,6 +29,7 @@ function adminShell({ title, user, settings, active, body, req }) {
       ${item('/admin/students', `${icon('users')} الطلاب`, 'students')}
       ${item('/admin/courses', `${icon('book')} الكورسات`, 'courses')}
       ${item('/admin/messages', `${icon('mail')} الرسائل`, 'messages')}
+      ${item('/admin/slider', `${icon('image')} سلايدر الصور`, 'slider')}
       ${item('/admin/assistant', `${icon('mail')} المساعد الذكي`, 'assistant')}
       ${item('/admin/settings', `${icon('gear')} الإعدادات`, 'settings')}
     </nav>
@@ -452,6 +453,73 @@ function adminAssistant({ user, settings, req }) {
   });
 }
 
+
+function adminSlider({ user, settings, req, slides }) {
+  const list = slides || [];
+  const rows = list.map((s, i) => `
+    <div class="slide-row">
+      <img class="slide-thumb" src="/slides/${s.id}/image" alt="">
+      <div class="slide-meta">
+        <strong>${esc(s.title || 'بدون عنوان')}</strong>
+        ${s.subtitle ? `<span class="muted small">${esc(s.subtitle)}</span>` : ''}
+        <span class="small ${s.published ? 'ok-text' : 'muted'}">${s.published ? 'ظاهرة على الموقع' : 'مخفية'}</span>
+      </div>
+      <div class="slide-actions">
+        <form method="post" action="/admin/slider/${s.id}/move">
+          <input type="hidden" name="_csrf" value="${esc(user.csrf)}"><input type="hidden" name="dir" value="up">
+          <button class="btn btn-quiet btn-sm" type="submit" ${i === 0 ? 'disabled' : ''} aria-label="لأعلى">↑</button>
+        </form>
+        <form method="post" action="/admin/slider/${s.id}/move">
+          <input type="hidden" name="_csrf" value="${esc(user.csrf)}"><input type="hidden" name="dir" value="down">
+          <button class="btn btn-quiet btn-sm" type="submit" ${i === list.length - 1 ? 'disabled' : ''} aria-label="لأسفل">↓</button>
+        </form>
+        <form method="post" action="/admin/slider/${s.id}/toggle">
+          <input type="hidden" name="_csrf" value="${esc(user.csrf)}">
+          <button class="btn btn-quiet btn-sm" type="submit">${s.published ? 'إخفاء' : 'إظهار'}</button>
+        </form>
+        <form method="post" action="/admin/slider/${s.id}/delete" onsubmit="return confirm('متأكد إنك عايز تحذف الصورة؟')">
+          <input type="hidden" name="_csrf" value="${esc(user.csrf)}">
+          <button class="btn btn-danger btn-sm" type="submit">حذف</button>
+        </form>
+      </div>
+    </div>`).join('');
+
+  return adminShell({
+    title: 'سلايدر الصور',
+    user,
+    settings,
+    req,
+    active: 'slider',
+    body: `
+    <div class="panel">
+      <h2>إضافة صورة للسلايدر</h2>
+      <p class="muted">ارفع أي صورة، والموقع هيظبط مقاسها تلقائيًا على مقاس السلايدر (1600×600) من غير ما تتشوه — الجزء الزايد بيتقص من الجناب أو من فوق وتحت.</p>
+      <form method="post" action="/admin/slider/add" enctype="multipart/form-data" class="form" id="slideForm">
+        <input type="hidden" name="_csrf" value="${esc(user.csrf)}">
+        <label>الصورة (JPG أو PNG، أقل من 3 ميجا)
+          <input type="file" name="image" accept="image/*" required>
+        </label>
+        <label>عنوان يظهر فوق الصورة (اختياري)
+          <input type="text" name="title" maxlength="120" placeholder="مثال: ابدأ رحلتك في البرمجة">
+        </label>
+        <label>سطر تحت العنوان (اختياري)
+          <input type="text" name="subtitle" maxlength="200" placeholder="مثال: كورسات عربية عملية من الصفر">
+        </label>
+        <label>لينك زرار "اعرف أكثر" (اختياري)
+          <input type="text" name="link_url" dir="ltr" placeholder="/courses">
+        </label>
+        <div class="form-actions"><button class="btn btn-primary" type="submit">إضافة الصورة</button></div>
+      </form>
+    </div>
+    <div class="panel">
+      <h2>صور السلايدر (${list.length})</h2>
+      ${list.length ? `<div class="slide-list">${rows}</div>` : '<p class="muted">مفيش صور لسه. أضف أول صورة من الفورم اللي فوق.</p>'}
+      <p class="muted small">الترتيب من فوق لتحت هو ترتيب ظهور الصور في السلايدر.</p>
+    </div>
+    <script src="/public/slider-admin.js" defer></script>`
+  });
+}
+
 function adminSettings({ user, settings, req }) {
   const field = (name, label, opts = {}) => `<label class="${opts.full ? 'span-2' : ''}">${label}${opts.area ? `<textarea name="${name}" rows="3">${esc(settings[name])}</textarea>` : `<input type="${opts.type || 'text'}" name="${name}" value="${esc(settings[name])}" ${opts.ltr ? 'dir="ltr"' : ''}>`}</label>`;
   return adminShell({
@@ -568,4 +636,4 @@ function adminMessages({ user, settings, req, students, courses, sent }) {
   });
 }
 
-module.exports = { adminDashboard, adminPayments, adminStudents, adminStudent, adminCourses, adminCourseEdit, adminSettings, adminMessages, adminAssistant };
+module.exports = { adminDashboard, adminPayments, adminStudents, adminStudent, adminCourses, adminCourseEdit, adminSettings, adminMessages, adminAssistant, adminSlider };

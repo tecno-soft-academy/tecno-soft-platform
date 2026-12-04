@@ -62,3 +62,15 @@ CREATE INDEX IF NOT EXISTS idx_pay_status ON payments(status, created_at);
 CREATE INDEX IF NOT EXISTS idx_sessions_exp ON sessions(expires_at);
 CREATE INDEX IF NOT EXISTS idx_msg_recip_user ON message_recipients(user_id, read_at);
 CREATE INDEX IF NOT EXISTS idx_msg_files ON message_files(message_id);
+
+CREATE TABLE IF NOT EXISTS slides (
+  id BIGSERIAL PRIMARY KEY,
+  title TEXT NOT NULL DEFAULT '',
+  subtitle TEXT NOT NULL DEFAULT '',
+  link_url TEXT NOT NULL DEFAULT '',
+  image_mime TEXT NOT NULL DEFAULT 'image/jpeg',
+  image_data TEXT NOT NULL DEFAULT '',
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  published INTEGER NOT NULL DEFAULT 1,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS idx_slides_order ON slides(sort_order, id);

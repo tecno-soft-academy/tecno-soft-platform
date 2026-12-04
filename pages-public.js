@@ -46,7 +46,37 @@ function courseCard(c, opts = {}) {
   </article>`;
 }
 
-function homePage({ settings, courses, stats, user, req }) {
+
+/* سلايدر الصور — الصور بتيجي من لوحة التحكم، وكل صورة بتتعرض بمقاس الإطار
+   نفسه (object-fit: cover) فمهما كان مقاس الصورة الأصلي مبتتشوهش. */
+function homeSlider(slides) {
+  const list = (slides || []).filter((s) => s && s.id);
+  if (!list.length) return '';
+  const items = list.map((s, i) => `
+      <figure class="slide${i === 0 ? ' is-active' : ''}" data-slide="${i}">
+        <img src="/slides/${s.id}/image" alt="${esc(s.title || 'صورة')}" ${i === 0 ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async">
+        ${(s.title || s.subtitle || s.link_url) ? `<figcaption class="slide-caption">
+          ${s.title ? `<strong>${esc(s.title)}</strong>` : ''}
+          ${s.subtitle ? `<span>${esc(s.subtitle)}</span>` : ''}
+          ${s.link_url ? `<a class="btn btn-primary btn-sm slide-cta" href="${esc(s.link_url)}">اعرف أكثر</a>` : ''}
+        </figcaption>` : ''}
+      </figure>`).join('');
+  const many = list.length > 1;
+  return `<section class="slider-wrap" aria-label="صور الأكاديمية">
+    <div class="container">
+      <div class="slider" id="homeSlider" data-count="${list.length}">
+        <div class="slider-track">${items}</div>
+        ${many ? `<button class="slider-nav prev" type="button" aria-label="السابق">‹</button>
+        <button class="slider-nav next" type="button" aria-label="التالي">›</button>
+        <div class="slider-dots" role="tablist">
+          ${list.map((s, i) => `<button type="button" class="slider-dot${i === 0 ? ' is-active' : ''}" data-goto="${i}" aria-label="صورة ${i + 1}"></button>`).join('')}
+        </div>` : ''}
+      </div>
+    </div>
+  </section>`;
+}
+
+function homePage({ settings, courses, stats, user, req, slides }) {
   const cards = courses.map((c) => courseCard(c)).join('');
   return layout({
     title: settings.academy_name,
@@ -86,6 +116,8 @@ function homePage({ settings, courses, stats, user, req }) {
         </div>
       </div>
     </section>
+
+    ${homeSlider(slides)}
 
     <section class="section" id="courses">
       <div class="container">
@@ -128,6 +160,7 @@ function homePage({ settings, courses, stats, user, req }) {
     </section>
 
     ${flash(req)}
+    ${(slides && slides.length) ? '<script src="/public/slider.js" defer></script>' : ''}
     `
   });
 }

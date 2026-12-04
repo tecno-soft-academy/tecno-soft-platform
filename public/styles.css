@@ -766,3 +766,50 @@ body.install-open .wa-fab{bottom:96px}
   .wa-fab-icon svg{width:27px;height:27px}
   body.install-open .wa-fab{bottom:92px}
 }
+
+/* ===== سلايدر الصور ===== */
+.slider-wrap{padding:26px 0 6px;background:#fff}
+.slider{position:relative;aspect-ratio:16/6;border-radius:20px;overflow:hidden;background:#071b45;
+  box-shadow:0 18px 42px rgba(7,27,69,.16)}
+.slider-track{position:absolute;inset:0}
+.slide{position:absolute;inset:0;margin:0;opacity:0;transition:opacity .55s ease;pointer-events:none}
+.slide.is-active{opacity:1;pointer-events:auto}
+.slide img{width:100%;height:100%;object-fit:cover;object-position:center;display:block}
+.slide-caption{position:absolute;inset-inline:0;bottom:0;padding:30px 34px 26px;display:flex;flex-direction:column;gap:6px;
+  color:#fff;background:linear-gradient(to top,rgba(4,15,36,.88),rgba(4,15,36,.42) 55%,rgba(4,15,36,0))}
+.slide-caption strong{font-size:clamp(18px,2.3vw,30px);font-weight:800;line-height:1.35}
+.slide-caption span{font-size:clamp(12.5px,1.3vw,16px);opacity:.94;line-height:1.6}
+.slide-cta{align-self:flex-start;margin-top:10px}
+.slider-nav{position:absolute;top:50%;transform:translateY(-50%);width:40px;height:40px;border-radius:50%;border:0;
+  background:rgba(255,255,255,.86);color:#071b45;font-size:24px;line-height:1;cursor:pointer;display:grid;place-items:center;
+  box-shadow:0 6px 16px rgba(7,27,69,.25);z-index:3}
+.slider-nav:hover{background:#fff}
+.slider-nav.prev{right:14px}
+.slider-nav.next{left:14px}
+.slider-dots{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);display:flex;gap:8px;z-index:3}
+.slider-dot{width:9px;height:9px;border-radius:50%;border:0;background:rgba(255,255,255,.55);cursor:pointer;padding:0;transition:width .2s ease,background .2s ease}
+.slider-dot.is-active{background:#fff;width:22px;border-radius:999px}
+@media (max-width:640px){
+  .slider-wrap{padding:16px 0 4px}
+  .slider{aspect-ratio:16/10;border-radius:16px}
+  .slide-caption{padding:16px 14px 30px;gap:4px}
+  .slide-caption strong{font-size:19px}
+  .slide-caption span{font-size:12.5px}
+  .slide-cta{margin-top:8px;padding:7px 14px;font-size:13px}
+  .slider-nav{display:none}
+  .slider-dots{bottom:9px;gap:7px}
+}
+@media (prefers-reduced-motion: reduce){.slide{transition:none}}
+
+/* ===== إدارة السلايدر في لوحة التحكم ===== */
+.slide-list{display:flex;flex-direction:column;gap:12px}
+.slide-row{display:flex;align-items:center;gap:14px;padding:10px;border:1px solid #e2e8f4;border-radius:14px;background:#fff}
+.slide-thumb{width:150px;height:56px;object-fit:cover;border-radius:10px;flex:none;background:#eef2fa}
+.slide-meta{display:flex;flex-direction:column;gap:3px;flex:1;min-width:0}
+.slide-actions{display:flex;gap:6px;flex:none;flex-wrap:wrap}
+.slide-actions form{margin:0}
+.ok-text{color:#0f8a5f;font-weight:700}
+@media (max-width:640px){
+  .slide-row{flex-wrap:wrap}
+  .slide-thumb{width:100%;height:120px}
+}
