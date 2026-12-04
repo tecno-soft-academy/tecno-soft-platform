@@ -2,6 +2,7 @@
 
 const { esc, money, fmtDate, videoEmbed, statusBadge, flash, layout, emptyState, icon, waNumber } = require('./ui');
 const video = require('./video');
+const { KIDS } = require('./kids-content');
 
 /* Protected player: direct file URLs are proxied through a signed, expiring
    link tied to the student, and the account name is watermarked on the video. */
@@ -697,9 +698,290 @@ function messagePage({ settings, user, req, message, files }) {
   });
 }
 
+/* ===== تبويب الحضانة التكنولوجية الذكية AI Kids ===== */
+
+function kidsSlider(slides) {
+  const list = (slides || []).filter((s) => s && s.id);
+  if (!list.length) return '';
+  const items = list.map((s, i) => `
+      <figure class="slide${i === 0 ? ' is-active' : ''}" data-slide="${i}">
+        <img src="/slides/${s.id}/image" alt="${esc(s.title || 'صورة')}" ${i === 0 ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async">
+        ${(s.title || s.subtitle || s.link_url) ? `<figcaption class="slide-caption">
+          ${s.title ? `<strong>${esc(s.title)}</strong>` : ''}
+          ${s.subtitle ? `<span>${esc(s.subtitle)}</span>` : ''}
+          ${s.link_url ? `<a class="btn btn-primary btn-sm slide-cta" href="${esc(s.link_url)}">اعرف أكثر</a>` : ''}
+        </figcaption>` : ''}
+      </figure>`).join('');
+  const many = list.length > 1;
+  return `<section class="slider-wrap kids-slider-wrap" aria-label="صور الحضانة">
+    <div class="container">
+      <div class="slider kids" id="kidsSlider" data-count="${list.length}">
+        <div class="slider-track">${items}</div>
+        ${many ? `<button class="slider-nav prev" type="button" aria-label="السابق">‹</button>
+        <button class="slider-nav next" type="button" aria-label="التالي">›</button>
+        <div class="slider-dots" role="tablist">
+          ${list.map((s, i) => `<button type="button" class="slider-dot${i === 0 ? ' is-active' : ''}" data-goto="${i}" aria-label="صورة ${i + 1}"></button>`).join('')}
+        </div>` : ''}
+      </div>
+    </div>
+  </section>`;
+}
+
+function kidsVideos(videos) {
+  const list = (videos || []).filter((v) => v && v.url);
+  if (!list.length) {
+    return `<div class="kv-empty">
+      <span>🎬</span>
+      <p>فيديو AI Kids هيتضاف قريب — يمكن إضافته من لوحة التحكم.</p>
+    </div>`;
+  }
+  const tabs = list.map((v, i) =>
+    `<button type="button" class="kv-tab${i === 0 ? ' is-active' : ''}" data-vi="${i}" role="tab" aria-selected="${i === 0 ? 'true' : 'false'}">${esc(v.title || ('فيديو ' + (i + 1)))}</button>`
+  ).join('');
+  const panes = list.map((v, i) =>
+    `<div class="kv-pane${i === 0 ? ' is-active' : ''}" data-pane="${i}" role="tabpanel" data-embed="${esc(videoEmbed(v.url, v.title || 'فيديو'))}">
+      ${i === 0 ? videoEmbed(v.url, v.title || 'فيديو') : ''}
+    </div>`
+  ).join('');
+  return `<div class="kids-videos">
+    ${list.length > 1 ? `<div class="kv-tabs" role="tablist">${tabs}</div>` : ''}
+    <div class="kv-stage">${panes}</div>
+  </div>`;
+}
+
+function kidsPage({ settings, user, req, slides, videos }) {
+  const s = settings;
+  const K = KIDS;
+  const wa = waNumber(s);
+  const faq = K.faq.map((f) => ({ q: f.q, a: f.a === 'ADDRESS' ? (s.address_text || 'يُعلن قريباً') : f.a }));
+  const hasSlides = (slides || []).length > 0;
+  const hasVideos = (videos || []).length > 0;
+
+  const hero = `
+    <section class="kids-hero">
+      <div class="container kids-hero-inner">
+        <div class="kids-hero-copy">
+          <span class="pill">${esc(K.program_en)} — ${esc(K.tagline)}</span>
+          <h1>${esc(K.title)}</h1>
+          <p class="kids-lead">${esc(K.about_short)}</p>
+          <div class="kids-badges">
+            ${K.badges.map((b) => `<span class="kids-badge">${esc(b)}</span>`).join('')}
+          </div>
+          <div class="hero-actions">
+            <a class="btn btn-primary btn-lg" href="/register?kids=1">سجّل طفلك</a>
+            ${wa ? `<a class="btn btn-ghost btn-lg" href="https://wa.me/${wa}" target="_blank" rel="noopener">كلّمنا واتساب</a>` : ''}
+          </div>
+          <p class="kids-supervisor">${esc(K.supervisor)}</p>
+        </div>
+        <div class="kids-hero-art" aria-hidden="true">
+          <div class="kids-art-card">
+            <svg viewBox="0 0 120 120" width="120" height="120" fill="none">
+              <circle cx="60" cy="16" r="6" fill="#7dd3fc"/>
+              <rect x="57" y="20" width="6" height="10" rx="3" fill="#7dd3fc"/>
+              <rect x="16" y="32" width="88" height="70" rx="26" fill="#eaf4ff" stroke="#bcd9ff" stroke-width="3"/>
+              <rect x="30" y="50" width="60" height="34" rx="16" fill="#0b3f8f"/>
+              <circle cx="48" cy="67" r="7" fill="#7dd3fc"/>
+              <circle cx="72" cy="67" r="7" fill="#7dd3fc"/>
+              <path d="M50 90c3 5 17 5 20 0" stroke="#0b3f8f" stroke-width="4" stroke-linecap="round"/>
+              <rect x="6" y="52" width="12" height="26" rx="6" fill="#9fd0ff"/>
+              <rect x="102" y="52" width="12" height="26" rx="6" fill="#9fd0ff"/>
+            </svg>
+          </div>
+          <div class="kids-art-dot kids-art-dot-1"></div>
+          <div class="kids-art-dot kids-art-dot-2"></div>
+        </div>
+      </div>
+    </section>`;
+
+  const videoSection = `
+    <section class="section" id="kids-video">
+      <div class="container">
+        <div class="section-head center"><div><span class="eyebrow">فيديو</span><h2>شوف AI Kids بنفسك</h2></div></div>
+        ${kidsVideos(videos)}
+        ${hasVideos ? '<p class="kids-note">تقدر تبدّل بين الفيديوهات من التابات فوق.</p>' : ''}
+      </div>
+    </section>`;
+
+  const aboutSection = `
+    <section class="section section-alt" id="kids-about">
+      <div class="container narrow">
+        <div class="section-head center"><div><span class="eyebrow">نبذة</span><h2>حضانة مختلفة</h2></div></div>
+        <p class="kids-paragraph">${esc(K.about_long)}</p>
+      </div>
+    </section>`;
+
+  const philosophySection = `
+    <section class="section" id="kids-philosophy">
+      <div class="container">
+        <div class="section-head center"><div><span class="eyebrow">فلسفتنا</span><h2>إزاي بنعلّم</h2></div></div>
+        <div class="kids-philosophy">
+          ${K.philosophy.map((line, i) => `<div class="kids-quote"><span class="kids-quote-num">${i + 1}</span><p>${esc(line)}</p></div>`).join('')}
+        </div>
+      </div>
+    </section>`;
+
+  const groupsSection = `
+    <section class="section section-alt" id="kids-groups">
+      <div class="container">
+        <div class="section-head center"><div><span class="eyebrow">الفئات العمرية</span><h2>فئتان، ولكل واحدة عالمها</h2></div></div>
+        <div class="kids-groups">
+          ${K.age_groups.map((g) => `
+            <article class="kids-group-card">
+              <div class="kids-group-head">
+                <h3>${esc(g.name)}</h3>
+                <span class="kids-age">${esc(g.age)}</span>
+              </div>
+              <ul class="kids-list">
+                ${g.features.map((f) => `<li><span class="kids-tick">✓</span>${esc(f)}</li>`).join('')}
+              </ul>
+            </article>`).join('')}
+        </div>
+      </div>
+    </section>`;
+
+  const excellenceSection = `
+    <section class="section" id="kids-excellence">
+      <div class="container">
+        <div class="section-head center"><div><span class="eyebrow">نقاط التفوق</span><h2>إيه اللي يميّزنا</h2></div></div>
+        <div class="features kids-features">
+          ${K.excellence.map((x) => `<div class="feature"><h3>${esc(x.title)}</h3><p>${esc(x.body)}</p></div>`).join('')}
+        </div>
+      </div>
+    </section>`;
+
+  const axesSection = `
+    <section class="section section-alt" id="kids-axes">
+      <div class="container">
+        <div class="section-head center"><div><span class="eyebrow">محاور التعلم</span><h2>سبعة محاور، برنامج واحد</h2></div></div>
+        <p class="kids-note center">${esc(K.axes_note)}</p>
+        <div class="kids-axes">
+          ${K.axes.map((a, i) => `
+            <article class="kids-axis">
+              <span class="kids-axis-num">${i + 1}</span>
+              <div><h3>${esc(a.name)}</h3><p>${esc(a.focus)}</p></div>
+            </article>`).join('')}
+        </div>
+      </div>
+    </section>`;
+
+  const aiSection = `
+    <section class="section" id="kids-ai">
+      <div class="container">
+        <div class="section-head center"><div><span class="eyebrow">ذكاء اصطناعي</span><h2>${esc(K.ai.title)}</h2></div></div>
+        <p class="kids-note center">${esc(K.ai.intro)}</p>
+        <div class="kids-ai-grid">
+          ${K.ai.points.map((p) => `<div class="kids-ai-card"><h3>${esc(p.title)}</h3><p>${esc(p.body)}</p></div>`).join('')}
+        </div>
+      </div>
+    </section>`;
+
+  const methodologySection = `
+    <section class="section section-alt" id="kids-method">
+      <div class="container narrow">
+        <div class="section-head center"><div><span class="eyebrow">المنهجية</span><h2>طريقة التنفيذ</h2></div></div>
+        <ol class="kids-ordered">
+          ${K.methodology.map((m) => `<li>${esc(m)}</li>`).join('')}
+        </ol>
+      </div>
+    </section>`;
+
+  const daySection = `
+    <section class="section" id="kids-day">
+      <div class="container narrow">
+        <div class="section-head center"><div><span class="eyebrow">اليوم الدراسي</span><h2>يوم الطفل معانا</h2></div></div>
+        <div class="kids-timeline">
+          ${K.daily.map((d, i) => `<div class="kids-tl-item"><span class="kids-tl-dot">${i + 1}</span><p>${esc(d)}</p></div>`).join('')}
+        </div>
+        <p class="kids-note center">${esc(K.daily_note)}</p>
+      </div>
+    </section>`;
+
+  const outcomesSection = `
+    <section class="section section-alt" id="kids-outcomes">
+      <div class="container">
+        <div class="section-head center"><div><span class="eyebrow">المخرجات</span><h2>الطفل يخرج بإيه</h2></div></div>
+        <ul class="kids-outcomes">
+          ${K.outcomes.map((o) => `<li><span class="kids-tick">✓</span>${esc(o)}</li>`).join('')}
+        </ul>
+      </div>
+    </section>`;
+
+  const safetySection = `
+    <section class="section" id="kids-safety">
+      <div class="container">
+        <div class="section-head center"><div><span class="eyebrow">الأمان</span><h2>بيئة آمنة أولاً</h2></div></div>
+        <div class="kids-safety">
+          ${K.safety.map((line) => `<div class="kids-safety-item"><span>🛡️</span><p>${esc(line)}</p></div>`).join('')}
+        </div>
+      </div>
+    </section>`;
+
+  const stepsSection = `
+    <section class="section section-alt" id="kids-join">
+      <div class="container">
+        <div class="section-head center"><div><span class="eyebrow">التسجيل</span><h2>إزاي تسجل طفلك</h2></div></div>
+        <div class="steps">
+          ${K.steps.map((st, i) => `<div class="step"><span class="step-num">${i + 1}</span><p>${esc(st)}</p></div>`).join('')}
+        </div>
+      </div>
+    </section>`;
+
+  const faqSection = `
+    <section class="section" id="kids-faq">
+      <div class="container narrow">
+        <div class="section-head center"><div><span class="eyebrow">أسئلة شائعة</span><h2>أسئلة أولياء الأمور</h2></div></div>
+        <div class="kids-faq">
+          ${faq.map((f) => `<details><summary>${esc(f.q)}</summary><p>${esc(f.a)}</p></details>`).join('')}
+        </div>
+      </div>
+    </section>`;
+
+  const ctaSection = `
+    <section class="kids-cta">
+      <div class="container kids-cta-inner">
+        <div>
+          <h2>جاهز تسجل طفلك في AI Kids؟</h2>
+          <p>الأماكن محدودة، وسجل من المنصة في دقيقة.</p>
+        </div>
+        <div class="hero-actions">
+          <a class="btn btn-primary btn-lg" href="/register?kids=1">سجّل طفلك</a>
+          ${wa ? `<a class="btn btn-ghost btn-lg" href="https://wa.me/${wa}" target="_blank" rel="noopener">كلّمنا واتساب</a>` : ''}
+        </div>
+      </div>
+    </section>`;
+
+  return layout({
+    title: K.short,
+    settings: s,
+    user,
+    active: 'kids',
+    body: `
+    ${hero}
+    ${videoSection}
+    ${hasSlides ? kidsSlider(slides) : ''}
+    ${aboutSection}
+    ${philosophySection}
+    ${groupsSection}
+    ${excellenceSection}
+    ${axesSection}
+    ${aiSection}
+    ${methodologySection}
+    ${daySection}
+    ${outcomesSection}
+    ${safetySection}
+    ${stepsSection}
+    ${faqSection}
+    ${ctaSection}
+    ${hasSlides ? '<script src="/public/slider.js" defer></script>' : ''}
+    ${hasVideos ? '<script src="/public/kids-video.js" defer></script>' : ''}`
+  });
+}
+
+
 module.exports = {
   videoPlayer,
   homePage,
+  kidsPage,
   coursesPage,
   coursePage,
   previewPage,

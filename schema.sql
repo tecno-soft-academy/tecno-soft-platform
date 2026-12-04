@@ -74,3 +74,16 @@ CREATE TABLE IF NOT EXISTS slides (
   published INTEGER NOT NULL DEFAULT 1,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 CREATE INDEX IF NOT EXISTS idx_slides_order ON slides(sort_order, id);
+
+/* معرض صور: 'home' لسلايدر الرئيسية و'kids' لسلايدر تبويب الحضانة */
+ALTER TABLE slides ADD COLUMN IF NOT EXISTS gallery TEXT NOT NULL DEFAULT 'home';
+CREATE INDEX IF NOT EXISTS idx_slides_gallery ON slides(gallery, sort_order, id);
+
+CREATE TABLE IF NOT EXISTS kids_videos (
+  id BIGSERIAL PRIMARY KEY,
+  title TEXT NOT NULL DEFAULT '',
+  url TEXT NOT NULL DEFAULT '',
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  published INTEGER NOT NULL DEFAULT 1,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS idx_kids_videos_order ON kids_videos(sort_order, id);

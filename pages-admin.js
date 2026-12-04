@@ -30,6 +30,7 @@ function adminShell({ title, user, settings, active, body, req }) {
       ${item('/admin/courses', `${icon('book')} الكورسات`, 'courses')}
       ${item('/admin/messages', `${icon('mail')} الرسائل`, 'messages')}
       ${item('/admin/slider', `${icon('image')} سلايدر الصور`, 'slider')}
+      ${item('/admin/kids', `${icon('image')} الحضانة AI Kids`, 'kids')}
       ${item('/admin/assistant', `${icon('mail')} المساعد الذكي`, 'assistant')}
       ${item('/admin/settings', `${icon('gear')} الإعدادات`, 'settings')}
     </nav>
@@ -636,4 +637,114 @@ function adminMessages({ user, settings, req, students, courses, sent }) {
   });
 }
 
-module.exports = { adminDashboard, adminPayments, adminStudents, adminStudent, adminCourses, adminCourseEdit, adminSettings, adminMessages, adminAssistant, adminSlider };
+function adminKids({ user, settings, req, slides, videos }) {
+  const list = slides || [];
+  const vids = videos || [];
+
+  const slideRows = list.map((s, i) => `
+    <div class="slide-row">
+      <img class="slide-thumb" src="/slides/${s.id}/image" alt="">
+      <div class="slide-meta">
+        <strong>${esc(s.title || 'بدون تعليق')}</strong>
+        ${s.subtitle ? `<span class="muted small">${esc(s.subtitle)}</span>` : ''}
+        <span class="small ${s.published ? 'ok-text' : 'muted'}">${s.published ? 'ظاهرة على الصفحة' : 'مخفية'}</span>
+      </div>
+      <div class="slide-actions">
+        <form method="post" action="/admin/slider/${s.id}/move">
+          <input type="hidden" name="_csrf" value="${esc(user.csrf)}"><input type="hidden" name="dir" value="up">
+          <button class="btn btn-quiet btn-sm" type="submit" ${i === 0 ? 'disabled' : ''} aria-label="لأعلى">↑</button>
+        </form>
+        <form method="post" action="/admin/slider/${s.id}/move">
+          <input type="hidden" name="_csrf" value="${esc(user.csrf)}"><input type="hidden" name="dir" value="down">
+          <button class="btn btn-quiet btn-sm" type="submit" ${i === list.length - 1 ? 'disabled' : ''} aria-label="لأسفل">↓</button>
+        </form>
+        <form method="post" action="/admin/slider/${s.id}/toggle">
+          <input type="hidden" name="_csrf" value="${esc(user.csrf)}">
+          <button class="btn btn-quiet btn-sm" type="submit">${s.published ? 'إخفاء' : 'إظهار'}</button>
+        </form>
+        <form method="post" action="/admin/slider/${s.id}/delete" onsubmit="return confirm('متأكد إنك عايز تحذف الصورة؟')">
+          <input type="hidden" name="_csrf" value="${esc(user.csrf)}">
+          <button class="btn btn-danger btn-sm" type="submit">حذف</button>
+        </form>
+      </div>
+    </div>`).join('');
+
+  const videoRows = vids.map((v, i) => `
+    <div class="slide-row">
+      <div class="kv-thumb">🎬</div>
+      <div class="slide-meta">
+        <strong>${esc(v.title || 'بدون عنوان')}</strong>
+        <span class="muted small" dir="ltr">${esc(v.url)}</span>
+        <span class="small ${v.published ? 'ok-text' : 'muted'}">${v.published ? 'ظاهر على الصفحة' : 'مخفي'}</span>
+      </div>
+      <div class="slide-actions">
+        <form method="post" action="/admin/kids/videos/${v.id}/move">
+          <input type="hidden" name="_csrf" value="${esc(user.csrf)}"><input type="hidden" name="dir" value="up">
+          <button class="btn btn-quiet btn-sm" type="submit" ${i === 0 ? 'disabled' : ''} aria-label="لأعلى">↑</button>
+        </form>
+        <form method="post" action="/admin/kids/videos/${v.id}/move">
+          <input type="hidden" name="_csrf" value="${esc(user.csrf)}"><input type="hidden" name="dir" value="down">
+          <button class="btn btn-quiet btn-sm" type="submit" ${i === vids.length - 1 ? 'disabled' : ''} aria-label="لأسفل">↓</button>
+        </form>
+        <form method="post" action="/admin/kids/videos/${v.id}/toggle">
+          <input type="hidden" name="_csrf" value="${esc(user.csrf)}">
+          <button class="btn btn-quiet btn-sm" type="submit">${v.published ? 'إخفاء' : 'إظهار'}</button>
+        </form>
+        <form method="post" action="/admin/kids/videos/${v.id}/delete" onsubmit="return confirm('متأكد إنك عايز تحذف الفيديو؟')">
+          <input type="hidden" name="_csrf" value="${esc(user.csrf)}">
+          <button class="btn btn-danger btn-sm" type="submit">حذف</button>
+        </form>
+      </div>
+    </div>`).join('');
+
+  return adminShell({
+    title: 'الحضانة AI Kids',
+    user,
+    settings,
+    req,
+    active: 'kids',
+    body: `
+    <div class="panel">
+      <h2>فيديوهات AI Kids (${vids.length})</h2>
+      <p class="muted">كل فيديو بيظهر كأيقونة (تاب) فوق المشغل، والزائر يبدّل بينهم. اللينك ينفع يوتيوب أو فيميو أو جوجل درايف أو ملف mp4 مباشر.</p>
+      <form method="post" action="/admin/kids/videos/add" class="form">
+        <input type="hidden" name="_csrf" value="${esc(user.csrf)}">
+        <label>عنوان الفيديو
+          <input type="text" name="title" maxlength="160" placeholder="مثال: جولة في الحضانة">
+        </label>
+        <label>لينك الفيديو
+          <input type="text" name="url" dir="ltr" required placeholder="https://youtu.be/xxxxxxxx">
+        </label>
+        <div class="form-actions"><button class="btn btn-primary" type="submit">إضافة فيديو</button></div>
+      </form>
+      ${vids.length ? `<div class="slide-list">${videoRows}</div>` : '<p class="muted">مفيش فيديوهات لسه.</p>'}
+    </div>
+
+    <div class="panel">
+      <h2>صور صفحة AI Kids (${list.length})</h2>
+      <p class="muted">ارفع البوستر بأي مقاس، والموقع هيصغّره تلقائيًا ويحافظ على نسبته من غير قص. التعليق بيظهر فوق الصورة.</p>
+      <form method="post" action="/admin/slider/add" enctype="multipart/form-data" class="form" id="slideForm" data-mode="fit">
+        <input type="hidden" name="_csrf" value="${esc(user.csrf)}">
+        <input type="hidden" name="gallery" value="kids">
+        <label>الصورة (JPG أو PNG، أقل من 3 ميجا)
+          <input type="file" name="image" accept="image/*" required>
+        </label>
+        <label>تعليق يظهر فوق الصورة (اختياري)
+          <input type="text" name="title" maxlength="120" placeholder="مثال: من سن 3 سنوات">
+        </label>
+        <label>سطر تحت التعليق (اختياري)
+          <input type="text" name="subtitle" maxlength="200" placeholder="مثال: تعلم بالحواس والحركة واللعب">
+        </label>
+        <label>لينك زرار "اعرف أكثر" (اختياري)
+          <input type="text" name="link_url" dir="ltr" placeholder="/register?kids=1">
+        </label>
+        <div class="form-actions"><button class="btn btn-primary" type="submit">إضافة الصورة</button></div>
+      </form>
+      ${list.length ? `<div class="slide-list">${slideRows}</div>` : '<p class="muted">مفيش صور لسه.</p>'}
+      <p class="muted small">الترتيب من فوق لتحت هو ترتيب ظهور الصور في الصفحة.</p>
+    </div>
+    <script src="/public/slider-admin.js" defer></script>`
+  });
+}
+
+module.exports = { adminDashboard, adminPayments, adminStudents, adminStudent, adminCourses, adminCourseEdit, adminSettings, adminMessages, adminAssistant, adminSlider, adminKids };

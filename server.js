@@ -532,9 +532,19 @@ async function handleGet(req, res, pathname, url) {
       lessons: (await db.prepare('SELECT COUNT(*) AS c FROM lessons').get()).c
     };
     const slides = await db.prepare(
-        'SELECT id, title, subtitle, link_url FROM slides WHERE published = 1 ORDER BY sort_order, id LIMIT 12'
+        "SELECT id, title, subtitle, link_url FROM slides WHERE published = 1 AND gallery = 'home' ORDER BY sort_order, id LIMIT 12"
       ).all();
     return send(res, 200, pub.homePage({ settings, courses, stats, user, req, slides }));
+  }
+
+  if (pathname === '/kids') {
+    const slides = await db.prepare(
+      "SELECT id, title, subtitle, link_url FROM slides WHERE published = 1 AND gallery = 'kids' ORDER BY sort_order, id LIMIT 20"
+    ).all();
+    const videos = await db.prepare(
+      'SELECT id, title, url FROM kids_videos WHERE published = 1 ORDER BY sort_order, id LIMIT 12'
+    ).all();
+    return send(res, 200, pub.kidsPage({ settings, user, req, slides, videos }));
   }
 
   if (pathname === '/courses') {
@@ -880,9 +890,19 @@ async function handleAdminGet(req, res, pathname, url, settings, user) {
 
   if (pathname === '/admin/slider') {
     const slides = await db.prepare(
-      'SELECT id, title, subtitle, link_url, published, sort_order FROM slides ORDER BY sort_order, id'
+      "SELECT id, title, subtitle, link_url, published, sort_order FROM slides WHERE gallery = 'home' ORDER BY sort_order, id"
     ).all();
     return send(res, 200, adm.adminSlider({ user, settings, req, slides }));
+  }
+
+  if (pathname === '/admin/kids') {
+    const slides = await db.prepare(
+      "SELECT id, title, subtitle, link_url, published, sort_order FROM slides WHERE gallery = 'kids' ORDER BY sort_order, id"
+    ).all();
+    const videos = await db.prepare(
+      'SELECT id, title, url, published, sort_order FROM kids_videos ORDER BY sort_order, id'
+    ).all();
+    return send(res, 200, adm.adminKids({ user, settings, req, slides, videos }));
   }
 
   if (pathname === '/admin/settings') {
@@ -1310,16 +1330,18 @@ async function handleAdminPost(req, res, pathname, url, body, user, files = []) 
   }
 
   if (pathname === '/admin/slider/add') {
+    const gallery = str(body.gallery, 10) === 'kids' ? 'kids' : 'home';
+    const back = gallery === 'kids' ? '/admin/kids' : '/admin/slider';
     const file = (files || []).find((f) => f.field === 'image');
-    if (!file) return redirectMsg(res, '/admin/slider', 'err', 'اختار صورة الأول.');
-    if (!/^image\//i.test(file.mime)) return redirectMsg(res, '/admin/slider', 'err', 'الملف لازم يكون صورة.');
-    if (file.data.length > 3 * 1024 * 1024) return redirectMsg(res, '/admin/slider', 'err', 'الصورة كبيرة، خليها أقل من 3 ميجا.');
-    const maxRow = await db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM slides').get();
+    if (!file) return redirectMsg(res, back, 'err', 'اختار صورة الأول.');
+    if (!/^image\//i.test(file.mime)) return redirectMsg(res, back, 'err', 'الملف لازم يكون صورة.');
+    if (file.data.length > 3 * 1024 * 1024) return redirectMsg(res, back, 'err', 'الصورة كبيرة، خليها أقل من 3 ميجا.');
+    const maxRow = await db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM slides WHERE gallery = ?').get(gallery);
     await db.prepare(
-      'INSERT INTO slides (title, subtitle, link_url, image_mime, image_data, sort_order, published) VALUES (?, ?, ?, ?, ?, ?, 1)'
-    ).run(str(body.title, 120), str(body.subtitle, 200), safeUrl(body.link_url), file.mime, file.data.toString('base64'), (maxRow.m || 0) + 1);
-    log(user.id, 'slide_add', file.filename);
-    return redirectMsg(res, '/admin/slider', 'ok', 'تمت إضافة الصورة للسلايدر.');
+      'INSERT INTO slides (title, subtitle, link_url, image_mime, image_data, sort_order, published, gallery) VALUES (?, ?, ?, ?, ?, ?, 1, ?)'
+    ).run(str(body.title, 120), str(body.subtitle, 200), safeUrl(body.link_url), file.mime, file.data.toString('base64'), (maxRow.m || 0) + 1, gallery);
+    log(user.id, 'slide_add', gallery + ':' + file.filename);
+    return redirectMsg(res, back, 'ok', 'تمت إضافة الصورة.');
   }
 
   m = pathname.match(/^\/admin\/slider\/(\d+)\/(delete|move|toggle)$/);
@@ -1327,27 +1349,67 @@ async function handleAdminPost(req, res, pathname, url, body, user, files = []) 
     const id = int(m[1]);
     const action = m[2];
     const row = await db.prepare('SELECT * FROM slides WHERE id = ?').get(id);
-    if (!row) return redirectMsg(res, '/admin/slider', 'err', 'الصورة مش موجودة.');
+    const back = row && row.gallery === 'kids' ? '/admin/kids' : '/admin/slider';
+    if (!row) return redirectMsg(res, back, 'err', 'الصورة مش موجودة.');
     if (action === 'delete') {
       await db.prepare('DELETE FROM slides WHERE id = ?').run(id);
       log(user.id, 'slide_delete', String(id));
-      return redirectMsg(res, '/admin/slider', 'ok', 'تم حذف الصورة.');
+      return redirectMsg(res, back, 'ok', 'تم حذف الصورة.');
     }
     if (action === 'toggle') {
       await db.prepare('UPDATE slides SET published = ? WHERE id = ?').run(row.published ? 0 : 1, id);
-      return redirectMsg(res, '/admin/slider', 'ok', row.published ? 'تم إخفاء الصورة.' : 'الصورة بقت ظاهرة.');
+      return redirectMsg(res, back, 'ok', row.published ? 'تم إخفاء الصورة.' : 'الصورة بقت ظاهرة.');
     }
     const dir = str(body.dir, 10);
     const neighbour = await db.prepare(
       dir === 'up'
-        ? 'SELECT * FROM slides WHERE sort_order < ? OR (sort_order = ? AND id < ?) ORDER BY sort_order DESC, id DESC LIMIT 1'
-        : 'SELECT * FROM slides WHERE sort_order > ? OR (sort_order = ? AND id > ?) ORDER BY sort_order ASC, id ASC LIMIT 1'
-    ).get(row.sort_order, row.sort_order, id);
+        ? 'SELECT * FROM slides WHERE gallery = ? AND (sort_order < ? OR (sort_order = ? AND id < ?)) ORDER BY sort_order DESC, id DESC LIMIT 1'
+        : 'SELECT * FROM slides WHERE gallery = ? AND (sort_order > ? OR (sort_order = ? AND id > ?)) ORDER BY sort_order ASC, id ASC LIMIT 1'
+    ).get(row.gallery || 'home', row.sort_order, row.sort_order, id);
     if (neighbour) {
       await db.prepare('UPDATE slides SET sort_order = ? WHERE id = ?').run(neighbour.sort_order, row.id);
       await db.prepare('UPDATE slides SET sort_order = ? WHERE id = ?').run(row.sort_order, neighbour.id);
     }
-    return redirectMsg(res, '/admin/slider', 'ok', 'تم تغيير الترتيب.');
+    return redirectMsg(res, back, 'ok', 'تم تغيير الترتيب.');
+  }
+
+  if (pathname === '/admin/kids/videos/add') {
+    const url = safeUrl(body.url);
+    if (!url) return redirectMsg(res, '/admin/kids', 'err', 'حط لينك الفيديو الأول.');
+    const maxRow = await db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM kids_videos').get();
+    await db.prepare(
+      'INSERT INTO kids_videos (title, url, sort_order, published) VALUES (?, ?, ?, 1)'
+    ).run(str(body.title, 160) || 'فيديو', url, (maxRow.m || 0) + 1);
+    log(user.id, 'kids_video_add', url.slice(0, 120));
+    return redirectMsg(res, '/admin/kids', 'ok', 'تمت إضافة الفيديو.');
+  }
+
+  m = pathname.match(/^\/admin\/kids\/videos\/(\d+)\/(delete|move|toggle)$/);
+  if (m) {
+    const id = int(m[1]);
+    const action = m[2];
+    const row = await db.prepare('SELECT * FROM kids_videos WHERE id = ?').get(id);
+    if (!row) return redirectMsg(res, '/admin/kids', 'err', 'الفيديو مش موجود.');
+    if (action === 'delete') {
+      await db.prepare('DELETE FROM kids_videos WHERE id = ?').run(id);
+      log(user.id, 'kids_video_delete', String(id));
+      return redirectMsg(res, '/admin/kids', 'ok', 'تم حذف الفيديو.');
+    }
+    if (action === 'toggle') {
+      await db.prepare('UPDATE kids_videos SET published = ? WHERE id = ?').run(row.published ? 0 : 1, id);
+      return redirectMsg(res, '/admin/kids', 'ok', row.published ? 'تم إخفاء الفيديو.' : 'الفيديو بقى ظاهر.');
+    }
+    const dir = str(body.dir, 10);
+    const neighbour = await db.prepare(
+      dir === 'up'
+        ? 'SELECT * FROM kids_videos WHERE sort_order < ? OR (sort_order = ? AND id < ?) ORDER BY sort_order DESC, id DESC LIMIT 1'
+        : 'SELECT * FROM kids_videos WHERE sort_order > ? OR (sort_order = ? AND id > ?) ORDER BY sort_order ASC, id ASC LIMIT 1'
+    ).get(row.sort_order, row.sort_order, id);
+    if (neighbour) {
+      await db.prepare('UPDATE kids_videos SET sort_order = ? WHERE id = ?').run(neighbour.sort_order, row.id);
+      await db.prepare('UPDATE kids_videos SET sort_order = ? WHERE id = ?').run(row.sort_order, neighbour.id);
+    }
+    return redirectMsg(res, '/admin/kids', 'ok', 'تم تغيير الترتيب.');
   }
 
   if (pathname === '/admin/settings') {

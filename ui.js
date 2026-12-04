@@ -160,7 +160,7 @@ function layout({ title, body, user, active = '', bodyClass = '', settings }) {
 
   const userArea = user
     ? `<div class="user-menu">
-         ${user.role === 'admin' ? `<a class="btn btn-ghost btn-sm" href="/admin">لوحة التحكم</a>` : ''}
+         ${user.role === 'admin' ? `<a class="btn btn-ghost btn-sm hide-xs" href="/admin">لوحة التحكم</a>` : ''}
          ${user.role === 'admin' ? '' : `<a class="btn btn-ghost btn-sm inbox-link" href="/inbox">${icon('mail', 16)} الوارد${user.unreadCount ? `<span class="nav-badge">${user.unreadCount}</span>` : ''}</a>`}
          <a class="btn btn-primary btn-sm" href="${user.role === 'admin' ? '/admin' : '/dashboard'}">حسابي</a>
          <form method="post" action="/logout" class="inline-form"><input type="hidden" name="_csrf" value="${esc(user.csrf)}"><button class="btn btn-quiet btn-sm" type="submit">خروج</button></form>
@@ -180,7 +180,7 @@ function layout({ title, body, user, active = '', bodyClass = '', settings }) {
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&family=Noto+Color+Emoji&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/public/styles.css?v=13">
+<link rel="stylesheet" href="/public/styles.css?v=17">
 <link rel="icon" type="image/png" href="/public/favicon.png">
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#071b45">
@@ -200,6 +200,7 @@ function layout({ title, body, user, active = '', bodyClass = '', settings }) {
     <nav class="main-nav">
       ${navItem('/', 'الرئيسية', 'home')}
       ${navItem('/courses', 'الكورسات', 'courses')}
+      ${navItem('/kids', 'الحضانة AI Kids', 'kids')}
       ${navItem('/#why', 'ليه إحنا', 'why')}
       ${navItem('/#contact', 'تواصل معنا', 'contact')}
     </nav>
