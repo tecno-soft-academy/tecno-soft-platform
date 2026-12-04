@@ -3,7 +3,7 @@
 # Works against SQLite (no DATABASE_URL) or Postgres (DATABASE_URL set).
 set -u
 PORT=${PORT:-3999}
-BASE="http://127.0.0.1:$PORT"
+BASE=${BASE:-http://127.0.0.1:$PORT}
 J=/tmp/cj-s; JA=/tmp/cj-a
 rm -f $J $JA
 fail=0
