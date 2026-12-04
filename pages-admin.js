@@ -29,6 +29,7 @@ function adminShell({ title, user, settings, active, body, req }) {
       ${item('/admin/students', `${icon('users')} الطلاب`, 'students')}
       ${item('/admin/courses', `${icon('book')} الكورسات`, 'courses')}
       ${item('/admin/messages', `${icon('mail')} الرسائل`, 'messages')}
+      ${item('/admin/assistant', `${icon('mail')} المساعد الذكي`, 'assistant')}
       ${item('/admin/settings', `${icon('gear')} الإعدادات`, 'settings')}
     </nav>
     <div class="side-foot">
@@ -422,6 +423,35 @@ function adminCourseEdit({ user, settings, req, course, lessons, isNew }) {
   });
 }
 
+function adminAssistant({ user, settings, req }) {
+  const on = String(settings.assistant_enabled) !== '0';
+  return adminShell({
+    title: 'المساعد الذكي',
+    user,
+    settings,
+    req,
+    active: 'assistant',
+    body: `
+    <div class="panel">
+      <h2>المساعد الذكي</h2>
+      <p class="muted">المساعد بيرد على الطلاب والزوار من بيانات الموقع نفسه: الكورسات وأسعارها، طرق الدفع، أرقام التواصل، وأي أسئلة تضيفها هنا.</p>
+      <form method="post" action="/admin/assistant" class="form">
+        <input type="hidden" name="_csrf" value="${esc(user.csrf)}">
+        <label class="check-row"><input type="checkbox" name="assistant_enabled" value="1" ${on ? 'checked' : ''}> تشغيل المساعد على الموقع</label>
+        <label>أسئلة وأجوبة إضافية
+          <textarea name="assistant_faq" rows="14" dir="rtl">${esc(settings.assistant_faq || '')}</textarea>
+        </label>
+        <p class="muted small">اكتب كل سؤال في سطر يبدأ بـ «س:» والجواب في السطر اللي بعده يبدأ بـ «ج:»، وسيب سطر فاضي بين كل سؤال والتاني.</p>
+        <div class="form-actions"><button class="btn btn-primary" type="submit">حفظ</button></div>
+      </form>
+    </div>
+    <div class="panel">
+      <h2>جرّب المساعد</h2>
+      <p class="muted">افتح أي صفحة من الموقع واضغط الزر الأزرق اللي تحت على اليمين.</p>
+    </div>`
+  });
+}
+
 function adminSettings({ user, settings, req }) {
   const field = (name, label, opts = {}) => `<label class="${opts.full ? 'span-2' : ''}">${label}${opts.area ? `<textarea name="${name}" rows="3">${esc(settings[name])}</textarea>` : `<input type="${opts.type || 'text'}" name="${name}" value="${esc(settings[name])}" ${opts.ltr ? 'dir="ltr"' : ''}>`}</label>`;
   return adminShell({
@@ -538,4 +568,4 @@ function adminMessages({ user, settings, req, students, courses, sent }) {
   });
 }
 
-module.exports = { adminDashboard, adminPayments, adminStudents, adminStudent, adminCourses, adminCourseEdit, adminSettings, adminMessages };
+module.exports = { adminDashboard, adminPayments, adminStudents, adminStudent, adminCourses, adminCourseEdit, adminSettings, adminMessages, adminAssistant };

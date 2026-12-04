@@ -13,6 +13,7 @@ const auth = require('./auth');
 const { seed } = require('./seed');
 const { esc } = require('./ui');
 const pub = require('./pages-public');
+const assistant = require('./assistant');
 const adm = require('./pages-admin');
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -329,6 +330,8 @@ async function route(req, res) {
     if (pathname === '/healthz') return send(res, 200, 'ok', { 'Content-Type': 'text/plain' });
     if (pathname === '/favicon.ico') return send(res, 204, '');
 
+    if (pathname === '/assistant' && method === 'POST') return handleAssistant(req, res);
+
     if (method === 'POST') {
       const ct = String(req.headers['content-type'] || '');
       let body;
@@ -351,6 +354,59 @@ async function route(req, res) {
   } catch (err) {
     console.error('ERROR', err);
     if (!res.headersSent) send(res, 500, page500());
+  }
+}
+
+/* -------------------------------- assistant -------------------------------- */
+
+const assistantHits = new Map();
+function assistantAllowed(ip) {
+  const now = Date.now();
+  const rec = assistantHits.get(ip);
+  if (!rec || now > rec.until) {
+    assistantHits.set(ip, { count: 1, until: now + 10 * 60 * 1000 });
+    if (assistantHits.size > 5000) assistantHits.clear();
+    return true;
+  }
+  if (rec.count >= 30) return false;
+  rec.count += 1;
+  return true;
+}
+
+async function handleAssistant(req, res) {
+  const json = (status, obj) => {
+    const buf = Buffer.from(JSON.stringify(obj));
+    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': buf.length, 'Cache-Control': 'no-store' });
+    res.end(buf);
+  };
+  const settings = getSettings();
+  if (String(settings.assistant_enabled) === '0') return json(200, { answer: 'المساعد متوقف حاليًا.', source: 'off' });
+  if (!assistantAllowed(clientIp(req))) {
+    return json(429, { answer: 'بعثت أسئلة كتير في وقت قصير. استنى شوية وجرب تاني.', source: 'rate' });
+  }
+  let payload;
+  try {
+    const raw = await readRaw(req, 8 * 1024);
+    payload = JSON.parse(raw || '{}');
+  } catch {
+    return json(400, { answer: 'مش فاهم الطلب.', source: 'bad' });
+  }
+  const question = str(payload.q, 500);
+  if (!question) return json(400, { answer: 'اكتب سؤالك الأول.', source: 'empty' });
+  const history = Array.isArray(payload.history) ? payload.history.slice(-4) : [];
+  const courses = await db
+    .prepare(
+      `SELECT c.*, (SELECT COUNT(*) FROM lessons l WHERE l.course_id = c.id) AS lesson_count
+       FROM courses c WHERE c.published = 1 ORDER BY c.sort_order, c.id`
+    )
+    .all();
+  try {
+    const out = await assistant.answer(question, settings, courses, history);
+    log(null, 'assistant_ask', question.slice(0, 120));
+    return json(200, out);
+  } catch (err) {
+    console.error('assistant error', err);
+    return json(500, { answer: 'حصل خطأ بسيط، جرب تاني بعد لحظات.', source: 'error' });
   }
 }
 
@@ -636,6 +692,10 @@ async function handleAdminGet(req, res, pathname, url, settings, user) {
       )
       .all();
     return send(res, 200, adm.adminDashboard({ user, settings, req, stats, pendingPayments, recentStudents, topCourses }));
+  }
+
+  if (pathname === '/admin/assistant') {
+    return send(res, 200, adm.adminAssistant({ user, settings, req }));
   }
 
   if (pathname === '/admin/messages') {
@@ -1155,6 +1215,13 @@ async function handleAdminPost(req, res, pathname, url, body, user, files = []) 
     );
     log(user.id, 'lesson_update', `${lessonId}`);
     return redirectMsg(res, `/admin/courses/${courseId}`, 'ok', 'تم حفظ الدرس.');
+  }
+
+  if (pathname === '/admin/assistant') {
+    await setSetting('assistant_faq', str(body.assistant_faq, 8000));
+    await setSetting('assistant_enabled', body.assistant_enabled ? '1' : '0');
+    log(user.id, 'assistant_update', '');
+    return redirectMsg(res, '/admin/assistant', 'ok', 'تم حفظ معلومات المساعد.');
   }
 
   if (pathname === '/admin/settings') {

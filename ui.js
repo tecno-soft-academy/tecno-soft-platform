@@ -130,7 +130,7 @@ function layout({ title, body, user, active = '', bodyClass = '', settings }) {
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&family=Noto+Color+Emoji&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/public/styles.css?v=3">
+<link rel="stylesheet" href="/public/styles.css?v=4">
 <link rel="icon" type="image/png" href="/public/favicon.png">
 </head>
 <body class="${esc(bodyClass)}">
@@ -178,6 +178,28 @@ function layout({ title, body, user, active = '', bodyClass = '', settings }) {
   </div>
 </footer>
 <script src="/public/app.js"></script>
+  ${String(s.assistant_enabled) === '0' ? '' : `
+  <button type="button" class="ai-fab" id="aiFab" aria-label="المساعد الذكي">🤖<span>مساعد</span></button>
+  <section class="ai-panel" id="aiPanel" hidden>
+    <header class="ai-head">
+      <strong>المساعد الذكي</strong>
+      <button type="button" class="ai-close" id="aiClose" aria-label="إغلاق">×</button>
+    </header>
+    <div class="ai-body" id="aiBody">
+      <div class="ai-msg bot">أهلاً بيك في ${esc(s.academy_name)} 👋 اسألني عن الكورسات، الأسعار، طرق الدفع، أو التواصل.</div>
+      <div class="ai-chips">
+        <button type="button" class="ai-chip" data-q="إيه أسعار الكورسات؟">أسعار الكورسات</button>
+        <button type="button" class="ai-chip" data-q="إزاي أدفع؟">طرق الدفع</button>
+        <button type="button" class="ai-chip" data-q="عندكم كورسات مجانية؟">كورسات مجانية</button>
+        <button type="button" class="ai-chip" data-q="إيه رقم الواتساب؟">التواصل</button>
+      </div>
+    </div>
+    <form class="ai-form" id="aiForm">
+      <input type="text" id="aiInput" placeholder="اكتب سؤالك…" maxlength="500" autocomplete="off">
+      <button type="submit" class="btn btn-primary btn-sm">إرسال</button>
+    </form>
+  </section>
+  <script src="/public/assistant.js" defer></script>`}
 </body>
 </html>`;
 }
