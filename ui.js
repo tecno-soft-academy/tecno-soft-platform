@@ -130,7 +130,7 @@ function layout({ title, body, user, active = '', bodyClass = '', settings }) {
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&family=Noto+Color+Emoji&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/public/styles.css?v=4">
+<link rel="stylesheet" href="/public/styles.css?v=5">
 <link rel="icon" type="image/png" href="/public/favicon.png">
 </head>
 <body class="${esc(bodyClass)}">

@@ -32,6 +32,7 @@ function courseCard(c, opts = {}) {
     <div class="course-body">
       <h3><a href="/courses/${c.id}">${esc(c.title)}</a></h3>
       <p class="course-summary">${esc(c.summary)}</p>
+      ${c.supervisor ? `<p class="supervisor-line">${icon('grad', 14)} إشراف: ${esc(String(c.supervisor).split('،')[0])}</p>` : ''}
       <div class="course-meta">
         <span>${c.lesson_count} درس</span>
         ${c.duration_hours ? `<span>${esc(c.duration_hours)}</span>` : ''}
@@ -225,6 +226,7 @@ function coursePage({ settings, course, lessons, user, enrollment, payment, req 
           <h1>${esc(course.title)}</h1>
           <p>${esc(course.summary)}</p>
           ${isFree ? `<p class="free-note">كورس مجاني • للتواصل والاستفسار: <a href="tel:${esc(contact)}" dir="ltr">${esc(contact)}</a></p>` : ''}
+          ${course.supervisor ? `<p class="supervisor-note">تحت إشراف ${esc(course.supervisor)}</p>` : ''}
           <div class="course-hero-meta">
             <span>${icon('grad')} ${esc(course.level)}</span>
             <span>${icon('video')} ${lessons.length} درس</span>

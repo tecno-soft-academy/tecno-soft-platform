@@ -672,3 +672,8 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .95em; 
 .ai-form input { flex: 1; border: 1px solid #d7e0ef; border-radius: 10px; padding: 9px 11px; font: inherit; }
 .check-row { display: flex; align-items: center; gap: 8px; }
 @media (max-width: 520px) { .ai-panel { left: 8px; right: 8px; width: auto; } .ai-fab { left: 12px; bottom: 12px; } }
+
+/* إشراف أكاديمي على الكورسات */
+.supervisor-line{display:flex;align-items:center;gap:.35rem;margin:.15rem 0 .55rem;font-size:.8rem;font-weight:700;color:#1d4ed8}
+.supervisor-line svg{flex:none}
+.supervisor-note{display:inline-block;margin:.55rem 0 0;padding:.4rem .8rem;border-radius:999px;background:rgba(29,78,216,.10);color:#1d4ed8;font-size:.9rem;font-weight:700;line-height:1.6}
