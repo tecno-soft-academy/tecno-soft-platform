@@ -134,7 +134,7 @@ function homePage({ settings, courses, stats, user, req, slides }) {
         <div class="section-head center"><div><span class="eyebrow">ليه تكنو سوفت</span><h2>تعلّم بطريقة تفرق معاك</h2></div></div>
         <div class="features">
           <div class="feature"><span>🎯</span><h3>شرح عملي خطوة بخطوة</h3><p>كل مفهوم بنطبقه على مثال حقيقي، وكل درس فيه تمارين تقيس فهمك.</p></div>
-          <div class="feature"><span>👨‍🏫</span><h3>متابعة من المدرسين</h3><p>تقدر تسأل في أي وقت، وبنراجع شغلك ونوجهك للتحسين.</p></div>
+          <div class="feature"><span>👨‍🏫</span><h3>متابعة من المهندسين المدربين</h3><p>تقدر تسأل في أي وقت، وبنراجع شغلك ونوجهك للتحسين.</p></div>
           <div class="feature"><span>🔒</span><h3>محتوى محمي بحسابك</h3><p>الفيديوهات بتتفتح على حسابك بعد تأكيد السداد، ومحدش يقدر يشيرها.</p></div>
           <div class="feature"><span>💳</span><h3>دفع سهل محلي</h3><p>إنستاباي أو فودافون كاش، وبتأكيد يدوي سريع من الإدارة.</p></div>
         </div>
@@ -225,7 +225,7 @@ function coursePage({ settings, course, lessons, user, enrollment, payment, req 
            <div class="buy-price">${money(course.price)}${course.old_price > course.price ? `<s>${money(course.old_price)}</s>` : ''}</div>
            <ul class="buy-list">
              <li><span class="tick">${icon('check', 15)}</span> وصول كامل لكل الدروس</li>
-             <li><span class="tick">${icon('check', 15)}</span> متابعة من المدرسين</li>
+             <li><span class="tick">${icon('check', 15)}</span> متابعة من المهندسين المدربين</li>
              <li><span class="tick">${icon('check', 15)}</span> شهادة إتمام</li>
              <li><span class="tick">${icon('check', 15)}</span> وصول لمدة غير محدودة</li>
            </ul>

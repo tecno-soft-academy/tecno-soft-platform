@@ -687,11 +687,23 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .95em; 
 .install-copy span{font-size:12.5px;color:#4b5b75;line-height:1.5}
 .install-steps{margin:6px 0 0;padding-inline-start:18px;font-size:12.5px;color:#4b5b75;line-height:1.7}
 .install-steps[hidden]{display:none}
-.install-actions{display:flex;align-items:center;gap:6px;flex:none}
+.install-actions{display:flex;align-items:center;gap:6px;flex:none;flex-wrap:wrap;justify-content:flex-end}
+.install-actions .btn{white-space:nowrap}
+.install-actions .btn[hidden]{display:none}
 .install-close{background:none;border:0;font-size:22px;line-height:1;color:#7b8aa3;cursor:pointer;padding:0 2px}
 body.install-open .ai-fab{bottom:96px}
 body.install-open .ai-panel{bottom:156px}
-@media (max-width:520px){.install-banner{left:8px;right:8px;bottom:8px;padding:10px 12px}.install-copy span{font-size:12px}}
+@media (max-width:520px){
+  .install-banner{left:8px;right:8px;bottom:8px;padding:10px 12px;flex-wrap:wrap;gap:10px}
+  .install-copy span{font-size:12px}
+  .install-copy strong{font-size:13.5px}
+  .install-actions{width:100%;justify-content:flex-start;padding-inline-start:56px;gap:8px}
+  .install-actions .btn{flex:1 1 auto;text-align:center}
+  .install-close{position:absolute;top:6px;left:8px}
+  body.install-open .ai-fab{bottom:150px}
+  body.install-open .wa-fab{bottom:150px}
+  body.install-open .ai-panel{bottom:206px}
+}
 
 /* أيقونة روبوت المساعد */
 .ai-fab svg{flex:none;display:block}
@@ -764,7 +776,9 @@ body.install-open .wa-fab{bottom:96px}
 @media (max-width:520px){
   .wa-fab{right:14px;bottom:14px;width:50px;height:50px}
   .wa-fab-icon svg{width:27px;height:27px}
-  body.install-open .wa-fab{bottom:92px}
+  body.install-open .wa-fab{bottom:152px}
+  body.install-open .ai-fab{bottom:152px}
+  body.install-open .ai-panel{bottom:210px}
 }
 
 /* ===== سلايدر الصور ===== */

@@ -180,7 +180,7 @@ function layout({ title, body, user, active = '', bodyClass = '', settings }) {
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&family=Noto+Color+Emoji&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/public/styles.css?v=10">
+<link rel="stylesheet" href="/public/styles.css?v=13">
 <link rel="icon" type="image/png" href="/public/favicon.png">
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#071b45">
@@ -237,17 +237,18 @@ function layout({ title, body, user, active = '', bodyClass = '', settings }) {
 <div class="install-banner" id="installBanner" hidden>
   <img class="install-icon" src="/public/icon-192.png" alt="" width="44" height="44">
   <div class="install-copy">
-    <strong>ثبّت المنصة على جهازك</strong>
+    <strong id="installTitle">ثبّت المنصة على جهازك</strong>
     <span id="installText">افتحها من أيقونة على الشاشة، أسرع ومن غير متصفح.</span>
     <ol class="install-steps" id="installSteps" hidden></ol>
   </div>
   <div class="install-actions">
     <button type="button" class="btn btn-primary btn-sm" id="installBtn">تثبيت</button>
+    <button type="button" class="btn btn-ghost btn-sm" id="installCopy" hidden>انسخ اللينك</button>
     <button type="button" class="install-close" id="installClose" aria-label="إغلاق">×</button>
   </div>
 </div>
 <script src="/public/app.js"></script>
-<script src="/public/pwa.js" defer></script>
+<script src="/public/pwa.js?v=2" defer></script>
   ${String(s.assistant_enabled) === '0' ? '' : `
   ${waFab(s)}
   <button type="button" class="ai-fab" id="aiFab" aria-label="المساعد الذكي — اسألني"><span class="ai-fab-avatar">${robotAvatar('fab')}</span><span class="ai-fab-tip">اسألني</span><span class="ai-online" aria-hidden="true"></span></button>
