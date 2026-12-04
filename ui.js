@@ -22,7 +22,11 @@ const ICONS = {
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/>',
   check: '<path d="M4 12.5l5 5L20 6.5"/>',
   mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
-  image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5-6 6-3-3-4 4"/>'
+  image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5-6 6-3-3-4 4"/>',
+  home: '<path d="M3 11l9-8 9 8"/><path d="M5.5 9.5V20a1 1 0 0 0 1 1H10v-6h4v6h3.5a1 1 0 0 0 1-1V9.5"/>',
+  robot: '<rect x="5" y="9" width="14" height="10" rx="3"/><circle cx="10" cy="14" r="1"/><circle cx="14" cy="14" r="1"/><path d="M12 9V5.5"/><circle cx="12" cy="4" r="1.2"/><path d="M5 13H3.5M20.5 13H19"/>',
+  star: '<path d="M12 3.5l2.6 5.5 6 .7-4.5 4.1 1.2 5.9-5.3-3-5.3 3 1.2-5.9L3.4 9.7l6-.7z"/>',
+  phone: '<path d="M5 3.5h3.6l1.7 4.6-2.2 1.6a12.5 12.5 0 0 0 6.2 6.2l1.6-2.2 4.6 1.7V19a1.8 1.8 0 0 1-2 1.8A17.5 17.5 0 0 1 3.2 5.5a1.8 1.8 0 0 1 1.8-2z"/>'
 };
 
 function icon(name, size = 18) {
@@ -155,8 +159,9 @@ function waFab(settings) {
 function layout({ title, body, user, active = '', bodyClass = '', settings }) {
   const s = settings || getSettings();
   const year = new Date().getFullYear();
+  const NAV_ICONS = { home: 'home', courses: 'grad', kids: 'robot', why: 'star', contact: 'phone' };
   const navItem = (href, label, key) =>
-    `<a href="${href}" class="nav-link${active === key ? ' is-active' : ''}">${label}</a>`;
+    `<a href="${href}" class="nav-link${active === key ? ' is-active' : ''}">${icon(NAV_ICONS[key] || 'info', 15)}<span>${label}</span></a>`;
 
   const userArea = user
     ? `<div class="user-menu">
@@ -180,7 +185,7 @@ function layout({ title, body, user, active = '', bodyClass = '', settings }) {
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&family=Noto+Color+Emoji&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/public/styles.css?v=17">
+<link rel="stylesheet" href="/public/styles.css?v=18">
 <link rel="icon" type="image/png" href="/public/favicon.png">
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#071b45">

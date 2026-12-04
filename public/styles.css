@@ -957,3 +957,16 @@ body.install-open .wa-fab{bottom:96px}
   .brand-text{display:none}
   .site-header .container{padding-inline:10px}
 }
+
+/* أيقونات صغيرة جنب تبويبات الهيدر */
+.nav-link { display: inline-flex; align-items: center; gap: .38rem; }
+.nav-link .ic { color: var(--blue-500); opacity: .95; }
+.nav-link.is-active .ic, .nav-link:hover .ic { color: var(--blue-600); }
+@media (max-width: 1100px) {
+  .nav-link { gap: .3rem; padding: .5rem .6rem; }
+}
+/* التابلت (الشريط ظاهر والمساحة ضيقة): نخفي الأيقونات ونسيب الكلام بس.
+   الموبايل (أقل من 780): القائمة مخفية وبتفتح منسدلة، فالأيقونات تفضل ظاهرة فيها. */
+@media (min-width: 781px) and (max-width: 900px) {
+  .nav-link .ic { display: none; }
+}
