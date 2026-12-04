@@ -330,6 +330,49 @@ async function route(req, res) {
     if (pathname === '/healthz') return send(res, 200, 'ok', { 'Content-Type': 'text/plain' });
     if (pathname === '/favicon.ico') return send(res, 204, '');
 
+    if (pathname === '/manifest.webmanifest') {
+      const manifest = {
+        id: '/',
+        name: 'تكنو سوفت أكاديمية — كورسات برمجة وذكاء اصطناعي',
+        short_name: 'تكنو سوفت',
+        description: 'كورسات برمجة وذكاء اصطناعي بالعربي: فيديوهات، متابعة، وشهادة إتمام.',
+        lang: 'ar',
+        dir: 'rtl',
+        start_url: '/?source=pwa',
+        scope: '/',
+        display: 'standalone',
+        display_override: ['standalone', 'minimal-ui', 'browser'],
+        orientation: 'portrait-primary',
+        background_color: '#ffffff',
+        theme_color: '#071b45',
+        categories: ['education'],
+        icons: [
+          { src: '/public/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: '/public/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: '/public/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }
+        ],
+        shortcuts: [
+          { name: 'الكورسات', short_name: 'الكورسات', url: '/courses' },
+          { name: 'حسابي', short_name: 'حسابي', url: '/account' }
+        ]
+      };
+      return send(res, 200, JSON.stringify(manifest), {
+        'Content-Type': 'application/manifest+json; charset=utf-8',
+        'Cache-Control': 'public, max-age=600'
+      });
+    }
+
+    if (pathname === '/sw.js') {
+      const sw = fs.readFileSync(path.join(PUBLIC_DIR, 'sw.js'));
+      res.writeHead(200, {
+        'Content-Type': 'application/javascript; charset=utf-8',
+        'Content-Length': sw.length,
+        'Cache-Control': 'no-cache',
+        'Service-Worker-Allowed': '/'
+      });
+      return res.end(sw);
+    }
+
     if (pathname === '/assistant' && method === 'POST') return handleAssistant(req, res);
 
     if (method === 'POST') {
@@ -422,7 +465,15 @@ function serveStatic(pathname, res) {
         ? 'application/javascript; charset=utf-8'
         : rel.endsWith('.svg')
           ? 'image/svg+xml'
-          : 'application/octet-stream';
+          : rel.endsWith('.png')
+            ? 'image/png'
+            : rel.endsWith('.jpg') || rel.endsWith('.jpeg')
+              ? 'image/jpeg'
+              : rel.endsWith('.ico')
+                ? 'image/x-icon'
+                : rel.endsWith('.json') || rel.endsWith('.webmanifest')
+                  ? 'application/json; charset=utf-8'
+                  : 'application/octet-stream';
     res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'public, max-age=300' });
     res.end(data);
   });

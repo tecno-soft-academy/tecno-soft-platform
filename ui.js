@@ -130,8 +130,15 @@ function layout({ title, body, user, active = '', bodyClass = '', settings }) {
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&family=Noto+Color+Emoji&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/public/styles.css?v=5">
+<link rel="stylesheet" href="/public/styles.css?v=6">
 <link rel="icon" type="image/png" href="/public/favicon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#071b45">
+<link rel="apple-touch-icon" href="/public/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="تكنو سوفت">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 </head>
 <body class="${esc(bodyClass)}">
 <header class="site-header">
@@ -177,9 +184,22 @@ function layout({ title, body, user, active = '', bodyClass = '', settings }) {
     <span class="muted small">صُنع بحب في مصر</span>
   </div>
 </footer>
+<div class="install-banner" id="installBanner" hidden>
+  <img class="install-icon" src="/public/icon-192.png" alt="" width="44" height="44">
+  <div class="install-copy">
+    <strong>ثبّت المنصة على جهازك</strong>
+    <span id="installText">افتحها من أيقونة على الشاشة، أسرع ومن غير متصفح.</span>
+    <ol class="install-steps" id="installSteps" hidden></ol>
+  </div>
+  <div class="install-actions">
+    <button type="button" class="btn btn-primary btn-sm" id="installBtn">تثبيت</button>
+    <button type="button" class="install-close" id="installClose" aria-label="إغلاق">×</button>
+  </div>
+</div>
 <script src="/public/app.js"></script>
+<script src="/public/pwa.js" defer></script>
   ${String(s.assistant_enabled) === '0' ? '' : `
-  <button type="button" class="ai-fab" id="aiFab" aria-label="المساعد الذكي">🤖<span>مساعد</span></button>
+  <button type="button" class="ai-fab" id="aiFab" aria-label="المساعد الذكي"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7.6" width="16" height="12" rx="4.2"/><path d="M12 3.4v3.4"/><circle cx="12" cy="2.7" r="1.1" fill="currentColor" stroke="none"/><circle cx="9" cy="13.2" r="1.5" fill="currentColor" stroke="none"/><circle cx="15" cy="13.2" r="1.5" fill="currentColor" stroke="none"/><path d="M9.3 16.7h5.4"/><path d="M2.6 12.2v3.6M21.4 12.2v3.6"/></svg><span>مساعد</span></button>
   <section class="ai-panel" id="aiPanel" hidden>
     <header class="ai-head">
       <strong>المساعد الذكي</strong>
